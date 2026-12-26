@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="DSH 会话进度插件">
+  <defs>
+    <linearGradient id="pd-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#17264a"/>
+      <stop offset="0.6" stop-color="#0c1428"/>
+      <stop offset="1" stop-color="#080d1a"/>
+    </linearGradient>
+    <linearGradient id="pd-accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7aa2ff"/>
+      <stop offset="1" stop-color="#3ddc97"/>
+    </linearGradient>
+  </defs>
+  <rect x="1.5" y="1.5" width="33" height="33" rx="9" fill="url(#pd-bg)" stroke="#2b3f6b" stroke-width="1.2"/>
+  <path d="M8 24.5 L14 18.5 L18.5 22.5 L28 11.5" fill="none" stroke="url(#pd-accent)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="28" cy="11.5" r="3" fill="#0c1428" stroke="#3ddc97" stroke-width="2"/>
+  <path d="M8 28.5 H28" stroke="#2b3f6b" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="2.2 3"/>
+</svg>

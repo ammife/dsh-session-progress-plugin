@@ -1,0 +1,59 @@
+{
+  "name": "dsh-session-progress-plugin",
+  "version": "0.3.0",
+  "private": false,
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "ammife",
+  "description": "DSH 会话进度插件（非官方社区会话插件）：只读真实会话事件，在对话页显示本轮进度条、阶段、预计完成时刻、本轮遥测、健康信号、子智能体进度与轮末小结，并支持可逆接管原生任务清单。",
+  "homepage": "https://github.com/ammife/dsh-session-progress-plugin#readme",
+  "bugs": {
+    "url": "https://github.com/ammife/dsh-session-progress-plugin/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ammife/dsh-session-progress-plugin.git"
+  },
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "plugin",
+    "progress",
+    "eta",
+    "subagent"
+  ],
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./shared/activity.js": "./shared/activity.js",
+    "./client": "./client.js",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "shared",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test tests/activity.test.mjs tests/live.test.mjs tests/dock.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots"
+      ]
+    }
+  }
+}

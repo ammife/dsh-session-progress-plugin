@@ -1,0 +1,54 @@
+# 更新日志
+
+本项目的所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+
+## [0.3.0] - 2026-12-26
+
+### 变更
+
+- 包名由本地作用域标识改为可公开发布的 `dsh-session-progress-plugin`，bundle 注册与客户端模块 id 同步更新；HTTP 路由 `/plugins/dsh-session-progress/*` 与浏览器偏好键保持不变。
+- 插件显示名统一为「DSH 会话进度插件」；图标无障碍标签、文档标题、包描述与源码注释同步更新。
+- 开源整理：补齐根 LICENSE、CONTRIBUTING、CODE_OF_CONDUCT、SECURITY、CHANGELOG、Issue / PR 模板、CI 工作流与 `.gitignore`。
+- 文档移除本机绝对路径与内部部署细节，改为通用的安装与开发说明；测试中不再出现旧内部工具名称，替换为中性的未知工具调用用例。
+- README 按 GitHub 与插件市场描述习惯重写开篇：突出**非官方社区会话插件**声明，新增「它能帮你做什么」「功能一览」「会话插件附带内容」「它不会做什么（边界与模型体验）」等说明；`package.json` 描述同步标注非官方。
+- `package.json` 增加 `engines`（Node.js ≥ 22.15）、`repository`、`homepage`、`bugs`、`author` 元数据，并将 `private` 设为 `false`；仓库地址指向 https://github.com/ammife/dsh-session-progress-plugin 。
+- 许可证由 MIT License 变更为 **MITNC-1.0（MIT + NO CLAUDE License）**（source-available，非 OSI 开源许可）：根目录与 npm 包内 `LICENSE` 同步替换，`package.json` 的 `license` 改为 `SEE LICENSE IN LICENSE`，README 徽标、贡献授权口径同步更新。
+
+### 修复
+
+- 修正插件图标 `aria-label` 仍为旧名称的问题。
+- 修正文档中 Node.js 版本要求（zstd 解压需要 Node.js ≥ 22.15，而非 ≥ 20）。
+
+## [0.2.0] - 2026-12-26
+
+### 新增
+
+- **SSE 实时推送**：新增 `/plugins/dsh-session-progress/stream`，实时推送本轮 `live` 变化；失败自动回退 `/live` 轮询。
+- **本轮遥测**：token 用量与缓存命中率、工具调用与失败率、步骤数、代码改动量、轮次节奏与历史趋势。
+- **健康度雷达**：基于真实信号的 0–100 分与提醒条；ETA 置信度。
+- **子智能体逐个进度**：增量扫描子会话日志，汇总状态、进度与剩余用时。
+- **复制进展摘要**与偏好设置扩展（遥测、健康信号、接管任务清单等开关）。
+- **接管原生任务清单（可逆）**：进度条可见且开关开启时隐藏宿主 todo 面板，由插件进展线呈现同一份待办。
+
+### 变更
+
+- 进展线收敛为 `plan`（按本轮待办）与 `adhoc`（无计划两点线）两种，不再把无计划任务硬套工程阶段。
+- 视觉系统 v2「工作台仪表」：纵向任务清单、长清单折叠与展开、可收缩为单行摘要、5 套主题。
+- 全面独立：移除对旧版任务看板及其交付洞察功能（交接档案、预检、注意力队列）的依赖，只保留真实会话实况能力；服务接口精简为 `live`、`liveWithAgents`、`refreshChildIndex`、`readEvents`、`warm`、`turnSummary`。
+
+### 移除
+
+- 移除旧版任务看板插件及其源码、文档与相关界面；独立化为单一会话进度插件。
+
+## [0.1.0] - 2026-12-26
+
+### 新增
+
+- 对话页输入框上方进度条（`conversation.input.dock`）：按本轮真实事件显示状态、进度、自适应进展线、ETA、复杂度与子智能体。
+- 每轮结束提示条（`conversation.chat.turnTail`）。
+- Host 服务 `sessionProgress` 与 `/plugins/dsh-session-progress/live`、`/turn` 路由，读取活会话快照与磁盘会话日志（zstd）。
+- 主题与显示偏好（`localStorage`）。
+
+[0.3.0]: https://github.com/ammife/dsh-session-progress-plugin/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/ammife/dsh-session-progress-plugin/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/ammife/dsh-session-progress-plugin/releases/tag/v0.1.0

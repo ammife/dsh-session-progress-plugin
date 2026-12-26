@@ -1,0 +1,1027 @@
+// 对话页独立进度条测试（dsh-session-progress-plugin）：读取真实 client.js，用假 React 运行时渲染 SessionProgressDock，
+// 验证「点击会话 → GET /live 取本插件自己的会话实况 → 进度条渲染 → 轮询刷新 → 卸载清理」的全链路行为。
+// 进度条不依赖任何任务浮层或其他插件：/live 响应只有 { ok, sessionId, title, live }。
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const CLIENT_SRC = readFileSync(join(here, '..', 'client.js'), 'utf8')
+
+/** 假 React：支持 createElement / useState / useRef / useEffect 的最小 hook 运行时。 */
+function createRuntime() {
+  let ctx = null
+  const React = {
+    createElement(type, props, ...children) {
+      const p = Object.assign({}, props || {})
+      if (children.length === 1) p.children = children[0]
+      else if (children.length > 1) p.children = children
+      return { type, props: p, children }
+    },
+    useState(initial) {
+      const rt = ctx
+      const i = rt.hookIndex++
+      if (!(i in rt.states)) rt.states[i] = typeof initial === 'function' ? initial() : initial
+      return [rt.states[i], (v) => {
+        rt.states[i] = typeof v === 'function' ? v(rt.states[i]) : v
+        rt.schedule()
+      }]
+    },
+    useRef(initial) {
+      const rt = ctx
+      const i = rt.hookIndex++
+      if (!(i in rt.refs)) rt.refs[i] = { current: initial }
+      return rt.refs[i]
+    },
+    useEffect(fn, deps) {
+      const rt = ctx
+      const i = rt.hookIndex++
+      rt.pending.push({ i, fn, deps })
+    }
+  }
+  return { React, bind(next) { ctx = next } }
+}
+
+function mount(kit, component, props) {
+  const rt = {
+    hookIndex: 0,
+    states: [],
+    refs: [],
+    effectSlots: [],
+    pending: [],
+    tree: null,
+    scheduled: false,
+    unmounted: false,
+    schedule() {
+      if (rt.scheduled || rt.unmounted) return
+      rt.scheduled = true
+      queueMicrotask(() => {
+        rt.scheduled = false
+        if (!rt.unmounted) rt.render()
+      })
+    },
+    render() {
+      kit.bind(rt)
+      rt.hookIndex = 0
+      rt.pending = []
+      rt.tree = component(rt.props)
+      // 提交 effect：deps 变化才重跑
+      for (const e of rt.pending) {
+        const prev = rt.effectSlots[e.i]
+        const changed = !prev || e.deps === undefined || e.deps.length !== prev.deps.length ||
+          e.deps.some((d, k) => !Object.is(d, prev.deps[k]))
+        if (!changed) continue
+        if (prev && typeof prev.cleanup === 'function') prev.cleanup()
+        const slot = { deps: e.deps, cleanup: null }
+        rt.effectSlots[e.i] = slot
+        const cleanup = e.fn()
+        slot.cleanup = typeof cleanup === 'function' ? cleanup : null
+      }
+    },
+    unmount() {
+      rt.unmounted = true
+      for (const s of rt.effectSlots) if (s && typeof s.cleanup === 'function') s.cleanup()
+    }
+  }
+  rt.props = props
+  rt.render()
+  return rt
+}
+
+function flush(ms = 20) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function find(tree, pred) {
+  if (!tree || typeof tree !== 'object') return null
+  if (Array.isArray(tree)) {
+    for (const item of tree) {
+      const hit = find(item, pred)
+      if (hit) return hit
+    }
+    return null
+  }
+  if (pred(tree)) return tree
+  const kids = tree.children || (tree.props && tree.props.children) || []
+  const arr = Array.isArray(kids) ? kids : [kids]
+  for (const k of arr) {
+    const hit = find(k, pred)
+    if (hit) return hit
+  }
+  return null
+}
+
+function textOf(tree) {
+  if (tree == null || tree === true || tree === false) return ''
+  if (typeof tree === 'string' || typeof tree === 'number') return String(tree)
+  if (Array.isArray(tree)) return tree.map(textOf).join('')
+  const kids = tree.children || []
+  return kids.map(textOf).join('')
+}
+
+function loadPlugin(fetchImpl, timers, storage, docEl) {
+  let captured = null
+  const createdStyles = []
+  const doc = {
+    visibilityState: 'visible',
+    baseURI: 'http://127.0.0.1:50010/conversation/abc',
+    addEventListener() {},
+    removeEventListener() {},
+    getElementById() { return null },
+    createElement() { const el = { textContent: '', parentNode: null }; createdStyles.push(el); return el },
+    head: { appendChild(el) { el.parentNode = { removeChild(node) { if (node === el) el.removed = true } } } }
+  }
+  if (docEl) doc.documentElement = docEl
+  const intervals = []
+  const sandbox = {
+    window: { __ModuleLoader__: { load(def) { captured = def } } },
+    document: doc,
+    fetch: fetchImpl,
+    setInterval(fn, ms) { const id = intervals.length + 1; intervals.push({ id, fn, ms, cleared: false }); return id },
+    clearInterval(id) { const t = intervals.find((x) => x.id === id); if (t) t.cleared = true },
+    console, URL, Promise, setTimeout, clearTimeout, queueMicrotask,
+    JSON, Math, String, Object, Array, Number, isNaN, parseInt, parseFloat, encodeURIComponent, Date, Error, RegExp, Boolean, Symbol, Map, Set
+  }
+  if (storage) sandbox.window.localStorage = storage
+  sandbox.window.document = doc
+  vm.createContext(sandbox)
+  vm.runInContext(CLIENT_SRC, sandbox, { filename: 'client.js' })
+  assert.ok(captured && typeof captured.factory === 'function', 'ModuleLoader.load 应被调用')
+  const kit = createRuntime()
+  const plugin = captured.factory((id) => {
+    if (id === 'react') return kit.React
+    throw new Error('未知模块 ' + id)
+  })
+  // 挂载插件并捕获槽位注册
+  const registrations = {}
+  const fakeCtx = {
+    effect(fn) { fn() },
+    slots: {
+      inject(name, factory) { return factory() },
+      register(meta, comp) { registrations[meta.name] = { meta, comp }; return () => {} }
+    }
+  }
+  plugin.apply(fakeCtx)
+  return { plugin, registrations, intervals, kit, createdStyles }
+}
+
+/** 假的会话实况接口：GET /live?sessionId= 返回 { ok, sessionId, title, live }（只有本插件自己的数据，没有 task 浮层）。 */
+function makeServer(opts = {}) {
+  const state = {
+    title: opts.title || '',
+    live: opts.live || null,
+    calls: []
+  }
+  // 便捷写法：{ tasks: [task] } → 取该任务自带的 live 实况与标题作为服务端实况（不再有任何任务浮层）。
+  if (Array.isArray(opts.tasks) && opts.tasks.length) {
+    const t = opts.tasks[0]
+    state.live = t.live || null
+    if (!state.title) state.title = t.title || ''
+  }
+  const fetchImpl = (url, o = {}) => {
+    const method = o.method || 'GET'
+    state.calls.push({ url, method })
+    if (method === 'GET' && url.includes('/plugins/dsh-session-progress/live')) {
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, sessionId: 'sid', title: state.title, live: state.live }) })
+    }
+    return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({ ok: false, message: 'not found' }) })
+  }
+  return { state, fetchImpl }
+}
+
+test('点击会话后进度条只凭本插件 /live 的真实会话实况渲染（无任务浮层、不访问其他插件）', async () => {
+  const server = makeServer({
+    title: '自动导入的任务',
+    live: { state: 'ended', stateLabel: '本轮已结束', percent: 42, todoDone: 1, todoTotal: 2, turnNo: 1 }
+  })
+  const { registrations, kit } = loadPlugin(server.fetchImpl)
+  const dock = registrations['conversation.input.dock']
+  assert.ok(dock && typeof dock.comp === 'function', '应注册 conversation.input.dock 进度条')
+  assert.equal(dock.meta.inject('sid-abc').sessionId, 'sid-abc')
+
+  const rt = mount(kit, dock.comp, { sessionId: 'sid-abc' })
+  await flush()
+  try {
+    const liveCalls = server.state.calls.filter((c) => c.url.includes('/plugins/dsh-session-progress/live'))
+    assert.equal(liveCalls.length, 1, '挂载后应立即请求一次 /live')
+    assert.match(liveCalls[0].url, /sessionId=sid-abc/)
+    assert.ok(rt.tree, '有真实会话实况就应渲染进度条')
+    assert.match(String(rt.tree.props.className), /\bpd-dock\b/)
+    assert.equal(rt.tree.props['data-session'], 'sid-abc')
+    assert.equal(rt.tree.props['data-task'], undefined, '不再有任何任务浮层字段')
+    const txt = textOf(rt.tree)
+    assert.match(txt, /自动导入的任务/)
+    assert.match(txt, /实况进展/)
+    assert.doesNotMatch(txt, /交付闸门/)
+    const bar = find(rt.tree, (n) => n.props && n.props.role === 'progressbar')
+    assert.ok(bar, '应有 progressbar')
+    assert.equal(bar.props['aria-label'], '会话进度')
+    assert.equal(bar.props['aria-valuenow'], 42)
+    const fill = find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-fill')
+    assert.equal(fill.props.style.width, '42%')
+    assert.ok(server.state.calls.every((c) => c.url.includes('/plugins/dsh-session-progress/')), '只访问本插件自己的接口')
+    assert.equal(server.state.calls.filter((c) => c.url.includes('/load') || c.url.includes('handoff')).length, 0, '不调用任何其他插件的路由')
+  } finally {
+    rt.unmount()
+  }
+})
+
+test('只要会话有真实活动就显示进度条，不需要任何任务浮层；实时更新与空会话隐藏都在本插件内完成', async () => {
+  const server = makeServer({
+    title: '只聊天没交付',
+    live: { state: 'running', stateLabel: '进行中', percent: 33, phase: 'coding', phaseLabel: '编码实现中', turnNo: 2, todoDone: 1, todoTotal: 3 }
+  })
+  const { registrations, intervals, kit } = loadPlugin(server.fetchImpl)
+  const dock = registrations['conversation.input.dock']
+  const rt = mount(kit, dock.comp, { sessionId: 'sid-live' })
+  await flush()
+  try {
+    assert.ok(rt.tree, '只凭会话实况就渲染进度条，不要求任何外部任务')
+    assert.equal(rt.tree.props['data-task'], undefined)
+    const txt = textOf(rt.tree)
+    assert.match(txt, /只聊天没交付/)
+    assert.match(txt, /实况进展/)
+    assert.match(txt, /待办 1\/3 · 编码实现中 · 第 2 轮/)
+    let bar = find(rt.tree, (n) => n.props && n.props.role === 'progressbar')
+    assert.equal(bar.props['aria-valuenow'], 33)
+    // 会话空闲下来（实况变成 empty）后进度条隐藏；再次开始活动又出现
+    server.state.live = { state: 'empty', stateLabel: '暂无活动', percent: 0, turnNo: 0 }
+    for (const t of intervals.filter((x) => !x.cleared)) t.fn()
+    await flush()
+    assert.equal(rt.tree, null, '实况为空时隐藏进度条，不占输入框上方位置')
+    server.state.live = { state: 'running', stateLabel: '进行中', percent: 55, turnNo: 3 }
+    for (const t of intervals.filter((x) => !x.cleared)) t.fn()
+    await flush()
+    assert.ok(rt.tree, '会话再次活动后进度条重新出现')
+    bar = find(rt.tree, (n) => n.props && n.props.role === 'progressbar')
+    assert.equal(bar.props['aria-valuenow'], 55)
+  } finally {
+    rt.unmount()
+  }
+})
+
+test('同一会话两个挂载点各自轮询 /live，卸载后清理定时器', async () => {
+  const server = makeServer({ title: '轮询任务', live: { state: 'running', stateLabel: '进行中', percent: 20, turnNo: 1 } })
+  const { registrations, intervals, kit } = loadPlugin(server.fetchImpl)
+  const dock = registrations['conversation.input.dock']
+  const a = mount(kit, dock.comp, { sessionId: 'sid-abc' })
+  const b = mount(kit, dock.comp, { sessionId: 'sid-abc' })
+  await flush()
+  try {
+    assert.ok(a.tree && b.tree, '两个挂载点都应显示进度条')
+    const liveCount = () => server.state.calls.filter((c) => c.url.includes('/plugins/dsh-session-progress/live')).length
+    assert.equal(liveCount(), 2, '两个挂载点各请求一次')
+    const active = intervals.filter((t) => !t.cleared)
+    assert.ok(active.length >= 2, '应有每 2 秒轮询')
+    for (const t of active) t.fn()
+    await flush()
+    assert.ok(liveCount() >= 4, '轮询应刷新 /live')
+  } finally {
+    a.unmount()
+    b.unmount()
+  }
+  const leftovers = intervals.filter((t) => !t.cleared)
+  assert.equal(leftovers.length, 0, '卸载后应清理轮询定时器')
+})
+
+test('运行中的会话显示实况百分比、待办与阶段', async () => {
+  const task = {
+    id: 'PD-09', title: '实况任务', status: 'active', stage: 'CLARIFY', progress: 5,
+    source: { kind: 'session', sessionId: 'sid-live' },
+    live: { state: 'running', stateLabel: '进行中', percent: 50, todoDone: 1, todoTotal: 2, phaseLabel: '执行测试', turnNo: 2 }
+  }
+  const server = makeServer({ tasks: [task] })
+  const { registrations, kit } = loadPlugin(server.fetchImpl)
+  const dock = registrations['conversation.input.dock']
+  const rt = mount(kit, dock.comp, { sessionId: 'sid-live' })
+  await flush()
+  try {
+    const bar = find(rt.tree, (n) => n.props && n.props.role === 'progressbar')
+    assert.equal(bar.props['aria-valuenow'], 50, '用实况百分比')
+    const txt = textOf(rt.tree)
+    assert.match(txt, /实况进展/)
+    assert.match(txt, /进行中/)
+    assert.match(txt, /待办 1\/2 · 执行测试 · 第 2 轮/)
+    assert.match(rt.tree.props.className, /is-running/)
+  } finally {
+    rt.unmount()
+  }
+})
+
+/** 服务端/本地口径的 HH:mm。 */
+function hhmm(ms) {
+  const d = new Date(ms)
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')
+}
+
+test('进度条显示预计完成时刻、已用时长，并按任务计划节点绘制进展线（每个节点带时间）', async () => {
+  const now = Date.now()
+  const iso = (ms) => new Date(ms).toISOString()
+  const task = {
+    id: 'PD-10', title: '带预计的任务', status: 'active', stage: 'CLARIFY', progress: 5,
+    source: { kind: 'session', sessionId: 'sid-eta' },
+    live: {
+      state: 'running', stateLabel: '进行中', percent: 63, todoDone: 2, todoTotal: 4, todoNow: '补边界测试',
+      phase: 'testing', phaseLabel: '测试验证中', turnNo: 3, auto: true,
+      etaText: '预计还需约 4 分钟', etaMs: 240000, etaBasis: 'plan', etaBasisLabel: '按任务计划节点顺序与典型单项用时 3 分 30 秒 推算每一步结束时间（完成后自动校准）',
+      etaAt: iso(now + 240000), etaOverdue: false,
+      turnElapsedText: '6 分 40 秒', turnElapsedMs: 400000,
+      line: {
+        kind: 'plan', kindLabel: '按任务计划', note: '', precision: 'typical', etaMs: 240000, etaAt: iso(now + 240000),
+        completedCount: 2, totalCount: 4,
+        nodes: [
+          { key: 'todo-1', label: '理解需求', title: '理解需求', state: 'done', finishedAt: iso(now - 60000), etaAt: null },
+          { key: 'todo-2', label: '写实现', title: '写实现', state: 'done', finishedAt: iso(now - 10000), etaAt: null },
+          { key: 'todo-3', label: '补边界测试', title: '补边界测试', state: 'current', etaAt: iso(now + 240000) },
+          { key: 'todo-4', label: '提交代码', title: '提交代码', state: 'pending', etaAt: iso(now + 480000) }
+        ]
+      }
+    }
+  }
+  const server = makeServer({ tasks: [task] })
+  const { registrations, kit } = loadPlugin(server.fetchImpl)
+  const dock = registrations['conversation.input.dock']
+  const rt = mount(kit, dock.comp, { sessionId: 'sid-eta' })
+  await flush()
+  try {
+    const txt = textOf(rt.tree)
+    assert.match(txt, new RegExp('预计 ' + hhmm(now + 240000) + ' 完成'), '运行中显示整轮预计完成时刻')
+    assert.match(txt, /正在做：补边界测试 · 已用 6 分 40 秒/, '显示正在做的方面与本轮已用时长')
+    const eta = find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-eta')
+    assert.equal(eta.props['data-eta-clock'], hhmm(now + 240000))
+    assert.match(eta.props.title, /预计还需约 4 分钟/)
+    assert.match(eta.props.title, /按任务计划节点顺序与典型单项用时/)
+    const stages = find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-stages')
+    assert.equal(stages.props.role, 'list')
+    assert.equal(stages.props['aria-label'], '任务进展线')
+    assert.equal(stages.props['data-line-kind'], 'plan')
+    assert.equal(stages.props.title, '按任务计划')
+    const chips = Array.from(stages.props.children)
+    assert.deepEqual(chips.map((c) => c.props.className), [
+      'pd-dock-stage is-done', 'pd-dock-stage is-done', 'pd-dock-stage is-current', 'pd-dock-stage is-pending'
+    ])
+    assert.equal(chips[2].props['aria-current'], 'step')
+    // 已完成节点显示实际完成时刻，未完成节点显示预计完成时刻
+    assert.match(chips[0].props.title, new RegExp('完成 ' + hhmm(now - 60000)))
+    assert.match(chips[2].props.title, new RegExp('预计 ' + hhmm(now + 240000)))
+    assert.match(txt, new RegExp('✓理解需求完成 ' + hhmm(now - 60000) + '✓写实现完成 ' + hhmm(now - 10000) + '3补边界测试预计 ' + hhmm(now + 240000) + '4提交代码预计 ' + hhmm(now + 480000)))
+    const spans = []
+    const walk = (n) => {
+      if (!n || typeof n !== 'object') return
+      if (n.props && n.props.className === 'pd-dock-stage-time') spans.push(n)
+      const ch = n.props && n.props.children
+      if (Array.isArray(ch)) ch.forEach(walk)
+      else if (ch && typeof ch === 'object') walk(ch)
+    }
+    walk(stages)
+    assert.equal(spans.length, 4, '四个计划节点都带时间注记')
+    assert.equal(spans[1].props.children, '完成 ' + hhmm(now - 10000))
+    assert.equal(spans[2].props.children, '预计 ' + hhmm(now + 240000))
+  } finally {
+    rt.unmount()
+  }
+})
+
+test('本轮结束后只显示本轮实际用时，不再估预计时间；无待办无计划的旧快照按无计划任务进展线展示', async () => {
+  const task = {
+    id: 'PD-11', title: '已结束的任务', status: 'active', stage: 'CLARIFY', progress: 5,
+    source: { kind: 'session', sessionId: 'sid-ended' },
+    live: {
+      state: 'ended', stateLabel: '本轮结束', percent: 100, phase: 'delivering', phaseLabel: '已交付', turnNo: 4,
+      etaText: '预计还需约 2 分钟', etaMs: 120000, turnElapsedText: '12 分 30 秒', turnElapsedMs: 750000
+    }
+  }
+  const server = makeServer({ tasks: [task] })
+  const { registrations, kit } = loadPlugin(server.fetchImpl)
+  const dock = registrations['conversation.input.dock']
+  const rt = mount(kit, dock.comp, { sessionId: 'sid-ended' })
+  await flush()
+  try {
+    const txt = textOf(rt.tree)
+    assert.match(txt, /本轮用时 12 分 30 秒/)
+    assert.doesNotMatch(txt, /预计还需/, '已结束的轮次不显示 ETA')
+    assert.doesNotMatch(txt, /已用/, '已结束的轮次不再显示「已用」')
+    assert.doesNotMatch(txt, /预计 \d\d:\d\d/)
+    const eta = find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-eta')
+    assert.equal(eta.props.title, undefined, '非运行态不挂推算依据')
+    // 没有待办也没有计划（无计划任务）且本轮已结束 → 两点线都已完成，不套用工程阶段
+    const stages = find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-stages')
+    assert.equal(stages.props['data-line-kind'], 'adhoc')
+    assert.deepEqual(Array.from(stages.props.children).map((c) => c.props.className), [
+      'pd-dock-stage is-done', 'pd-dock-stage is-done'
+    ])
+    assert.match(txt, /✓开始处理✓完成回复/)
+  } finally {
+    rt.unmount()
+  }
+})
+
+test('旧版服务端未带 line/etaText 时：有 todo 按待办生成计划线并兜底估算时间；无 todo 走无计划任务两点线', async () => {
+  // 情形一：本轮有 todo 列表且完成一半，已用 1 分钟 → ETA 约 1 分钟，依据 todo；进展线来自待办
+  const todoTask = {
+    id: 'PD-12', title: '兜底估算（待办）', status: 'active', stage: 'CLARIFY', progress: 5,
+    source: { kind: 'session', sessionId: 'sid-fb-todo' },
+    live: {
+      state: 'running', stateLabel: '进行中', percent: 50, phase: 'testing', phaseLabel: '测试验证中', turnNo: 2, auto: true,
+      todoDone: 1, todoTotal: 2, todoNow: '补边界测试', progressBasis: 'todo',
+      todos: [
+        { content: '写实现', status: 'completed' },
+        { content: '补边界测试', status: 'in_progress' }
+      ],
+      turnStartedAt: new Date(Date.now() - 60000).toISOString()
+    }
+  }
+  const server = makeServer({ tasks: [todoTask] })
+  const { registrations, kit } = loadPlugin(server.fetchImpl)
+  const dock = registrations['conversation.input.dock']
+  const rt = mount(kit, dock.comp, { sessionId: 'sid-fb-todo' })
+  await flush()
+  try {
+    const txt = textOf(rt.tree)
+    assert.match(txt, /预计还需约 1 分钟/, '缺 etaText 时前端按待办比例兜底估算 ETA')
+    assert.match(txt, /正在做：补边界测试 · 已用 1 分/, '缺 turnElapsedText 时按 turnStartedAt 兜底算已用时长')
+    const eta = find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-eta')
+    assert.equal(eta.props.title, '按本轮待办完成度推算')
+    const stages = find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-stages')
+    assert.equal(stages.props['data-line-kind'], 'plan')
+    assert.equal(stages.props['aria-label'], '任务进展线')
+    const chips = Array.from(stages.props.children)
+    assert.deepEqual(chips.map((c) => c.props.className), ['pd-dock-stage is-done', 'pd-dock-stage is-current'])
+    assert.equal(chips[1].props['aria-current'], 'step')
+    assert.match(txt, /✓写实现2补边界测试/)
+    assert.doesNotMatch(txt, /预计 \d\d:\d\d/, '旧快照没有节点时间，不编造具体时刻')
+  } finally {
+    rt.unmount()
+  }
+
+  // 情形二：没有 todo，阶段为「编码实现」已用 1 分钟 → 按阶段经验值 15 分钟粗估，ETA 约 14 分钟；
+  // 没有待办/计划 → 进展线是无计划任务两点线，不套用工程阶段
+  const stageTask = {
+    id: 'PD-13', title: '兜底估算（阶段）', status: 'active', stage: 'CLARIFY', progress: 5,
+    source: { kind: 'session', sessionId: 'sid-fb-stage' },
+    live: {
+      state: 'running', stateLabel: '进行中', percent: 40, phase: 'coding', phaseLabel: '编码实现中', turnNo: 1, auto: true,
+      progressBasis: 'stage', turnStartedAt: new Date(Date.now() - 60000).toISOString()
+    }
+  }
+  const server2 = makeServer({ tasks: [stageTask] })
+  const second = loadPlugin(server2.fetchImpl)
+  const dock2 = second.registrations['conversation.input.dock']
+  const rt2 = mount(second.kit, dock2.comp, { sessionId: 'sid-fb-stage' })
+  await flush()
+  try {
+    const txt = textOf(rt2.tree)
+    assert.match(txt, /预计还需约 14 分钟/, '缺 etaText 且无 todo 时按阶段经验值兜底')
+    const eta = find(rt2.tree, (n) => n.props && n.props.className === 'pd-dock-eta')
+    assert.match(eta.props.title, /按阶段经验值粗估/)
+    // 服务端明确给了 etaText 时必须优先用服务端结果，而不是本地粗估
+    assert.equal(eta.props.title.includes('历史'), true)
+    const stages = find(rt2.tree, (n) => n.props && n.props.className === 'pd-dock-stages')
+    assert.equal(stages.props['data-line-kind'], 'adhoc')
+    assert.equal(stages.props.title, '无计划任务')
+    assert.deepEqual(Array.from(stages.props.children).map((c) => c.props.className), [
+      'pd-dock-stage is-current', 'pd-dock-stage is-pending'
+    ])
+    assert.match(txt, /1开始处理2完成回复已用 1 分/)
+    assert.doesNotMatch(txt, /正在做/, '无计划任务没有计划节点，不显示「正在做」')
+  } finally {
+    rt2.unmount()
+  }
+})
+
+test('空白会话（实况 empty）自动隐藏进度条、不占位；会话真正开始活动后才渲染', async () => {
+  const emptyLive = {
+    state: 'empty', stateLabel: '暂无活动', percent: 0, turnNo: 0, userMessages: 0, assistantMessages: 0,
+    toolCalls: 0, line: { kind: 'adhoc', nodes: [] }, lineKind: 'adhoc'
+  }
+  const server = makeServer({ title: '', live: emptyLive })
+  const { registrations, intervals, kit } = loadPlugin(server.fetchImpl)
+  const dock = registrations['conversation.input.dock']
+  const rt = mount(kit, dock.comp, { sessionId: 'sid' })
+  await flush()
+  try {
+    assert.equal(rt.tree, null, '空白新会话（实况 empty）→ 不渲染进度条')
+    const active = intervals.filter((t) => !t.cleared)
+    assert.ok(active.length >= 1, '应有轮询定时器')
+    assert.equal(server.state.calls.some((c) => !c.url.includes('/plugins/dsh-session-progress/')), false, '只访问本插件自己的接口')
+    // 用户真正开始对话后，本轮实况变为 running，进度条出现，标题取自本插件 /live 返回的会话标题
+    server.state.title = '新开始的会话'
+    server.state.live = Object.assign({}, emptyLive, { state: 'running', stateLabel: '进行中', percent: 10, turnNo: 1, userMessages: 1, steps: 1 })
+    for (const t of active) t.fn()
+    await flush()
+    assert.ok(rt.tree, '会话开始活动后进度条出现')
+    const text = textOf(rt.tree)
+    assert.match(text, /新开始的会话/)
+    assert.match(text, /实况进展/)
+  } finally {
+    rt.unmount()
+  }
+  const leftovers = intervals.filter((t) => !t.cleared)
+  assert.equal(leftovers.length, 0, '卸载后应清理轮询定时器')
+})
+
+test('/live 失败或没有实况时，不渲染假进度；轮询继续读取但不抛错', async () => {
+  const server = makeServer({ live: null })
+  const { registrations, intervals, kit } = loadPlugin(server.fetchImpl)
+  const dock = registrations['conversation.input.dock']
+  const rt = mount(kit, dock.comp, { sessionId: 'sid-empty' })
+  await flush()
+  try {
+    assert.equal(rt.tree, null, '没有任何可追踪活动时不应显示进度条')
+    const active = intervals.filter((t) => !t.cleared)
+    for (const t of active) t.fn()
+    await flush()
+    const liveCalls = server.state.calls.filter((c) => c.url.includes('/plugins/dsh-session-progress/live'))
+    assert.ok(liveCalls.length >= 2, '轮询应继续读取 /live')
+    assert.equal(rt.tree, null)
+  } finally {
+    rt.unmount()
+  }
+
+  // 网络直接失败：保留空画面，不渲染假进度也不抛错
+  const failing = loadPlugin(() => Promise.reject(new Error('network down')))
+  const dock2 = failing.registrations['conversation.input.dock']
+  const rt2 = mount(failing.kit, dock2.comp, { sessionId: 'sid-down' })
+  await flush()
+  try {
+    assert.equal(rt2.tree, null)
+  } finally {
+    rt2.unmount()
+  }
+})
+
+test('进度条左上角徽标渲染编程代码图形（</> 内联 SVG），不再显示旧的旋转箭头字符，状态色随实况变化', async () => {
+  const server = makeServer({
+    title: '图标测试',
+    live: { state: 'running', stateLabel: '进行中', percent: 64, turnNo: 2 }
+  })
+  const { registrations, kit } = loadPlugin(server.fetchImpl)
+  const dock = registrations['conversation.input.dock']
+  const rt = mount(kit, dock.comp, { sessionId: 'sid-icon' })
+  await flush()
+  try {
+    assert.ok(rt.tree, '有实况时应渲染进度条')
+    const badge = find(rt.tree, (n) => n.props && /pd-dock-glyph/.test(String(n.props.className || '')))
+    assert.ok(badge, '应有左上角徽标')
+    assert.match(String(badge.props.className), /is-accent/, '运行中仍用强调色')
+    const svg = find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-code-svg')
+    assert.ok(svg, '徽标内应渲染代码图形 SVG')
+    assert.equal(svg.type, 'svg')
+    assert.equal(svg.props.viewBox, '0 0 24 24')
+    assert.equal(svg.props.stroke, 'currentColor')
+    assert.ok(find(svg, (n) => n.type === 'path'), '代码图形由路径构成')
+    assert.ok(find(svg, (n) => n.props && n.props.d === 'M13.5 5.5l-3 13'), '包含代码斜杠')
+    assert.doesNotMatch(textOf(badge), /↻/, '不再显示旧的旋转箭头字符')
+  } finally {
+    rt.unmount()
+  }
+})
+
+function memoryStorage() {
+  const data = {}
+  return {
+    data,
+    getItem(k) { return Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null },
+    setItem(k, v) { data[k] = String(v) },
+    removeItem(k) { delete data[k] }
+  }
+}
+
+test('任务复杂度与子智能体：按服务端 live.complexity / live.agents 渲染芯片，并说明判断依据', async () => {
+  const server = makeServer({
+    live: {
+      state: 'running', stateLabel: '进行中', percent: 40, phase: 'coding', phaseLabel: '编码实现中', turnNo: 2, auto: true,
+      progressBasis: 'todo', todoDone: 1, todoTotal: 3, todoNow: '重构登录模块',
+      complexity: { key: 'complex', label: '复杂', multiplier: 1.35, score: 4, factors: ['计划 5 步 · 工作量 5.4 单位', '需求关键词：重构、迁移'] },
+      agents: [
+        { id: 'a', label: 'AI 工程师', state: 'running', stateLabel: '进行中', phaseLabel: '编码实现中', percent: 40, etaMs: 120000, etaText: '预计还需约 2 分钟', active: true },
+        { id: 'b', label: '测试官', state: 'ended', stateLabel: '已结束', percent: 100, active: false }
+      ],
+      agentTotal: 2, agentActive: 1,
+      turnStartedAt: new Date(Date.now() - 60000).toISOString()
+    }
+  })
+  const { registrations, kit } = loadPlugin(server.fetchImpl)
+  const dock = registrations['conversation.input.dock']
+  const rt = mount(kit, dock.comp, { sessionId: 'sid-cx' })
+  await flush()
+  try {
+    const chip = find(rt.tree, (n) => n.props && n.props['data-complexity'])
+    assert.ok(chip, '应显示任务复杂度芯片')
+    assert.equal(chip.props['data-complexity'], 'complex')
+    assert.equal(chip.props.className, 'pd-dock-complexity is-complex')
+    assert.equal(textOf(chip), '复杂度 · 复杂')
+    assert.match(chip.props.title, /任务复杂度：复杂/)
+    assert.match(chip.props.title, /工作量 5\.4 单位/)
+    const agents = find(rt.tree, (n) => n.props && n.props['data-agents'])
+    assert.ok(agents, '应显示子智能体芯片')
+    assert.equal(agents.props['data-agents'], 2)
+    assert.equal(agents.props.className, 'pd-dock-agents', '有子智能体在运行时不高亮为 idle')
+    assert.equal(textOf(agents), '2 个子智能体 · 1 运行中')
+    assert.match(agents.props.title, /AI 工程师 · 进行中 40%/)
+    assert.match(agents.props.title, /测试官 · 已结束 100%/)
+    // 旧版服务端没有 complexity / agents 字段时不编造芯片
+    const old = makeServer({ live: { state: 'running', stateLabel: '进行中', percent: 40, phase: 'coding', phaseLabel: '编码实现中', turnNo: 1, auto: true, turnStartedAt: new Date().toISOString() } })
+    const second = loadPlugin(old.fetchImpl)
+    const rt2 = mount(second.kit, second.registrations['conversation.input.dock'].comp, { sessionId: 'sid-old' })
+    await flush()
+    try {
+      assert.equal(find(rt2.tree, (n) => n.props && n.props['data-complexity']), null)
+      assert.equal(find(rt2.tree, (n) => n.props && n.props['data-agents']), null)
+    } finally { rt2.unmount() }
+  } finally {
+    rt.unmount()
+  }
+})
+
+test('缺 etaText 时前端按阶段粗估也会乘以任务复杂度；复杂任务估得比中等更久', async () => {
+  const make = (key, label, multiplier) => makeServer({
+    live: {
+      state: 'running', stateLabel: '进行中', percent: 40, phase: 'coding', phaseLabel: '编码实现中', turnNo: 1, auto: true,
+      progressBasis: 'stage', complexity: { key, label, multiplier, score: 0, factors: [] },
+      turnStartedAt: new Date(Date.now() - 60000).toISOString()
+    }
+  })
+  const plain = loadPlugin(make('moderate', '中等', 1).fetchImpl)
+  const rtPlain = mount(plain.kit, plain.registrations['conversation.input.dock'].comp, { sessionId: 'sid-m' })
+  const complex = loadPlugin(make('complex', '复杂', 1.35).fetchImpl)
+  const rtComplex = mount(complex.kit, complex.registrations['conversation.input.dock'].comp, { sessionId: 'sid-c' })
+  await flush()
+  try {
+    const etaPlain = find(rtPlain.tree, (n) => n.props && n.props.className === 'pd-dock-eta')
+    const etaComplex = find(rtComplex.tree, (n) => n.props && n.props.className === 'pd-dock-eta')
+    assert.match(textOf(etaPlain), /预计还需约 14 分钟/)
+    assert.match(textOf(etaComplex), /预计还需约 19 分钟/)
+    assert.match(etaComplex.props.title, /按阶段经验值粗估（任务复杂度：复杂）/)
+    assert.doesNotMatch(etaPlain.props.title, /任务复杂度/)
+  } finally {
+    rtPlain.unmount()
+    rtComplex.unmount()
+  }
+})
+
+test('设置面板：齿轮打开面板，切换主题写到 data-pd-theme，开关可隐藏 ETA；偏好写入 localStorage 并在重新加载后保留', async () => {
+  const storage = memoryStorage()
+  const server = makeServer({
+    live: {
+      state: 'running', stateLabel: '进行中', percent: 40, phase: 'coding', phaseLabel: '编码实现中', turnNo: 1, auto: true,
+      progressBasis: 'stage', etaText: '预计还需约 14 分钟', etaMs: 840000,
+      turnStartedAt: new Date(Date.now() - 60000).toISOString()
+    }
+  })
+  const { registrations, kit } = loadPlugin(server.fetchImpl, undefined, storage)
+  const dock = registrations['conversation.input.dock']
+  const rt = mount(kit, dock.comp, { sessionId: 'sid-set' })
+  await flush()
+  try {
+    assert.equal(rt.tree.props['data-pd-theme'], 'auto', '默认跟随 DSH')
+    assert.equal(find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-settings'), null, '默认收起设置面板')
+    const gear = find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-gear')
+    assert.ok(gear, '应有一个很小的设置按钮，不占进度条主体空间')
+    assert.equal(gear.props.type, 'button')
+    assert.equal(gear.props['aria-expanded'], 'false')
+    assert.equal(gear.props['aria-label'], '进度条设置')
+    assert.ok(find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-eta'), '默认显示 ETA')
+
+    gear.props.onClick({})
+    await flush()
+    const panel = find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-settings')
+    assert.ok(panel, '点齿轮后展开设置面板')
+    assert.equal(panel.props.id, 'pd-dock-settings')
+    assert.equal(find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-gear').props['aria-expanded'], 'true')
+    const themeButtons = ['auto', 'ink', 'paper', 'forest', 'dusk'].map((k) => find(rt.tree, (n) => n.props && n.props['data-theme'] === k))
+    assert.ok(themeButtons.every(Boolean), '应提供全部 5 套主题')
+    assert.equal(themeButtons[0].props['aria-checked'], 'true')
+    assert.equal(themeButtons[1].props['aria-checked'], 'false')
+
+    // 切到墨蓝主题
+    themeButtons[1].props.onClick({})
+    await flush()
+    assert.equal(rt.tree.props['data-pd-theme'], 'ink')
+    assert.match(rt.tree.props.className, /\bpd-dock\b/, '主题通过根节点 data-pd-theme 生效，样式只作用于进度条')
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-theme'] === 'ink').props['aria-checked'], 'true')
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-theme'] === 'auto').props['aria-checked'], 'false')
+    assert.deepEqual(JSON.parse(storage.data['dsh-session-progress:prefs:v1']), { theme: 'ink', showEta: true, showComplexity: true, showNodeTimes: true, showAgents: true, showTelemetry: true, showHealth: true, takeover: true, collapsed: false })
+
+    // 关掉「预计完成时刻」：ETA 药丸消失、开关 aria-pressed=false
+    const etaToggle = find(rt.tree, (n) => n.props && n.props['data-pref'] === 'showEta')
+    assert.equal(etaToggle.props['aria-pressed'], 'true')
+    etaToggle.props.onClick({})
+    await flush()
+    assert.equal(find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-eta'), null, '关闭后不渲染 ETA 药丸')
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-pref'] === 'showEta').props['aria-pressed'], 'false')
+    assert.equal(JSON.parse(storage.data['dsh-session-progress:prefs:v1']).showEta, false)
+    // 再点一次恢复
+    find(rt.tree, (n) => n.props && n.props['data-pref'] === 'showEta').props.onClick({})
+    await flush()
+    assert.ok(find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-eta'))
+  } finally {
+    rt.unmount()
+  }
+
+  // 重新加载插件（相当于刷新页面）：偏好从同一个 localStorage 读回
+  const second = loadPlugin(server.fetchImpl, undefined, storage)
+  const rt2 = mount(second.kit, second.registrations['conversation.input.dock'].comp, { sessionId: 'sid-set' })
+  await flush()
+  try {
+    assert.equal(rt2.tree.props['data-pd-theme'], 'ink', '刷新后主题仍是上次选的墨蓝')
+    assert.equal(find(rt2.tree, (n) => n.props && n.props.className === 'pd-dock-settings'), null, '刷新后设置面板默认仍收起')
+  } finally {
+    rt2.unmount()
+  }
+
+  // localStorage 不可用（抛错）时回退默认偏好，不影响进度条渲染
+  const broken = { getItem() { throw new Error('denied') }, setItem() { throw new Error('denied') } }
+  const third = loadPlugin(server.fetchImpl, undefined, broken)
+  const rt3 = mount(third.kit, third.registrations['conversation.input.dock'].comp, { sessionId: 'sid-set' })
+  await flush()
+  try {
+    assert.equal(rt3.tree.props['data-pd-theme'], 'auto')
+    assert.ok(find(rt3.tree, (n) => n.props && n.props.className === 'pd-dock-gear'), 'localStorage 不可用时仍能渲染设置按钮')
+  } finally {
+    rt3.unmount()
+  }
+})
+
+test('接管原生任务清单：进度条显示时才在 <html> 上打标记，原生面板由自有样式隐藏；卸载或关掉偏好即恢复', async () => {
+  const attrs = {}
+  const docEl = {
+    setAttribute(k, v) { attrs[k] = v },
+    removeAttribute(k) { delete attrs[k] }
+  }
+  const now = Date.now()
+  const iso = (ms) => new Date(ms).toISOString()
+  const task = {
+    id: 'PD-20', title: '接管原生任务清单', status: 'active', stage: 'CLARIFY', progress: 10,
+    live: {
+      state: 'running', stateLabel: '进行中', percent: 40, todoDone: 1, todoTotal: 5, todoNow: '写代码',
+      phase: 'coding', phaseLabel: '编码实现中', turnNo: 2, auto: true,
+      line: {
+        kind: 'plan', kindLabel: '按任务清单', note: '', precision: 'typical',
+        nodes: [
+          { key: 'todo-1', label: '理解需求', title: '理解需求', state: 'done', finishedAt: iso(now - 90000), etaAt: null },
+          { key: 'todo-2', label: '写代码', title: '写代码', state: 'current', etaAt: iso(now + 60000) },
+          { key: 'todo-3', label: '补测试', title: '补测试', state: 'pending', etaAt: iso(now + 120000) },
+          { key: 'todo-4', label: '跑回归', title: '跑回归', state: 'pending', etaAt: iso(now + 180000) },
+          { key: 'todo-5', label: '提交代码', title: '提交代码', state: 'pending', etaAt: iso(now + 240000) }
+        ]
+      }
+    }
+  }
+  const server = makeServer({ tasks: [task] })
+  const storage = { data: {}, getItem(k) { return this.data[k] ?? null }, setItem(k, v) { this.data[k] = v } }
+  const { registrations, kit, createdStyles } = loadPlugin(server.fetchImpl, undefined, storage, docEl)
+  const dock = registrations['conversation.input.dock']
+  const rt = mount(kit, dock.comp, { sessionId: 'sid-takeover' })
+  await flush()
+  try {
+    // 样式里带隐藏原生任务清单的规则，且该规则只挂在 html 的标记属性上，不直接改宿主组件
+    const css = createdStyles.map((s) => s.textContent).join('\n')
+    assert.match(css, /html\[data-dsh-progress-owns-todos="1"\] \[data-testid="todo-panel"\]\{display:none !important\}/)
+    // 进度条可见 → 标记出现
+    assert.equal(attrs['data-dsh-progress-owns-todos'], '1')
+    // 计划型列表改成纵向任务清单（视觉系统 v2：ledger 列表，不再横行截断芯片，也不是旧卡片网格），标题允许换行
+    assert.match(css, /\.pd-dock-stages\[data-line-kind="plan"\]\{[^}]*flex-direction:column/)
+    assert.match(css, /\.pd-dock-stages\[data-line-kind="plan"\] \.pd-dock-stage-label\{[^}]*white-space:normal/)
+    // 5 项计划：默认折叠成前 3 项，按钮说明还剩几项
+    const list1 = find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-stages')
+    assert.equal(Array.from(list1.props.children).length, 3, '超过 4 项时默认只展示前 3 项')
+    const more = find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-moretasks')
+    assert.equal(more.props.type, 'button')
+    assert.equal(more.props['aria-expanded'], 'false')
+    assert.match(textOf(more), /展开全部 5 项（还有 2 项）/)
+    // 展开 → 全部 5 项；再点收起
+    more.props.onClick({})
+    await flush()
+    const list2 = find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-stages')
+    assert.equal(Array.from(list2.props.children).length, 5, '展开后展示全部计划节点')
+    const less = find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-moretasks')
+    assert.equal(less.props['aria-expanded'], 'true')
+    assert.match(textOf(less), /收起任务清单/)
+    less.props.onClick({})
+    await flush()
+    assert.equal(Array.from(find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-stages').props.children).length, 3)
+    // 在设置里关掉「接管任务清单」→ 标记立即移除，原生面板回来；再打开 → 恢复
+    find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-gear').props.onClick({})
+    await flush()
+    const toggle = find(rt.tree, (n) => n.props && n.props['data-pref'] === 'takeover')
+    assert.ok(toggle, '设置面板里应有「接管任务清单」开关')
+    assert.equal(toggle.props['aria-pressed'], 'true')
+    toggle.props.onClick({})
+    await flush()
+    assert.equal(attrs['data-dsh-progress-owns-todos'], undefined, '关掉偏好后标记移除，原生任务清单不被隐藏')
+    assert.equal(JSON.parse(storage.data['dsh-session-progress:prefs:v1']).takeover, false)
+    find(rt.tree, (n) => n.props && n.props['data-pref'] === 'takeover').props.onClick({})
+    await flush()
+    assert.equal(attrs['data-dsh-progress-owns-todos'], '1', '重新打开后标记回来')
+  } finally {
+    rt.unmount()
+  }
+  assert.equal(attrs['data-dsh-progress-owns-todos'], undefined, '进度条卸载后标记必须清理，原生任务清单自动恢复')
+
+  // 进度条不显示（会话空白）时不打标记，原生任务清单保持可见
+  const blank = makeServer({})
+  const second = loadPlugin(blank.fetchImpl, undefined, undefined, docEl)
+  const rt2 = mount(second.kit, second.registrations['conversation.input.dock'].comp, { sessionId: 'sid-blank' })
+  await flush()
+  try {
+    assert.equal(attrs['data-dsh-progress-owns-todos'], undefined, '没有进度条时不应隐藏原生任务清单')
+  } finally {
+    rt2.unmount()
+  }
+
+  // 同一页面挂载了两个可见进度条：卸载其中一个时标记必须保留，最后一个卸载才撤销（引用计数）
+  const shared = makeServer({ tasks: [task] })
+  const third = loadPlugin(shared.fetchImpl, undefined, undefined, docEl)
+  const comp = third.registrations['conversation.input.dock'].comp
+  const rtA = mount(third.kit, comp, { sessionId: 'sid-takeover' })
+  const rtB = mount(third.kit, comp, { sessionId: 'sid-takeover' })
+  await flush()
+  assert.equal(attrs['data-dsh-progress-owns-todos'], '1')
+  rtA.unmount()
+  await flush()
+  assert.equal(attrs['data-dsh-progress-owns-todos'], '1', '还有一个可见实例时不能撤销标记')
+  rtB.unmount()
+  await flush()
+  assert.equal(attrs['data-dsh-progress-owns-todos'], undefined, '最后一个实例卸载后才恢复原生任务清单')
+})
+
+test('进度条可以像 DSH 原生任务条一样收缩：点标题或箭头收成单行摘要，进度轨与进展线隐藏；偏好持久化，刷新后保持', async () => {
+  const now = Date.now()
+  const iso = (ms) => new Date(ms).toISOString()
+  const task = {
+    id: 'PD-21', title: '可收缩的进度条', status: 'active', stage: 'CODING', progress: 40,
+    live: {
+      state: 'running', stateLabel: '进行中', percent: 40, todoDone: 1, todoTotal: 5, todoNow: '写代码',
+      phase: 'coding', phaseLabel: '编码实现中', turnNo: 2, auto: true,
+      line: {
+        kind: 'plan', kindLabel: '按任务清单', note: '', precision: 'typical',
+        nodes: [
+          { key: 'todo-1', label: '理解需求', title: '理解需求', state: 'done', finishedAt: iso(now - 90000), etaAt: null },
+          { key: 'todo-2', label: '写代码', title: '写代码', state: 'current', etaAt: iso(now + 60000) },
+          { key: 'todo-3', label: '补测试', title: '补测试', state: 'pending', etaAt: iso(now + 120000) },
+          { key: 'todo-4', label: '跑回归', title: '跑回归', state: 'pending', etaAt: iso(now + 180000) },
+          { key: 'todo-5', label: '提交代码', title: '提交代码', state: 'pending', etaAt: iso(now + 240000) }
+        ]
+      }
+    }
+  }
+  const server = makeServer({ tasks: [task] })
+  const storage = { data: {}, getItem(k) { return this.data[k] ?? null }, setItem(k, v) { this.data[k] = v } }
+  const { registrations, kit, createdStyles } = loadPlugin(server.fetchImpl, undefined, storage)
+  const dock = registrations['conversation.input.dock']
+  const rt = mount(kit, dock.comp, { sessionId: 'sid-collapse' })
+  await flush()
+  const byClass = (name) => find(rt.tree, (n) => n.props && typeof n.props.className === 'string' && n.props.className.split(/\s+/).indexOf(name) >= 0)
+  try {
+    // 默认展开：完整进度条在，箭头按钮处于 aria-expanded=true
+    assert.equal(rt.tree.props['data-collapsed'], 'false')
+    assert.ok(byClass('pd-dock-track'), '展开时渲染进度轨')
+    assert.ok(byClass('pd-dock-stages'), '展开时渲染进展线')
+    assert.ok(byClass('pd-dock-foot-note'), '展开时渲染脚注')
+    const css = createdStyles.map((s) => s.textContent).join('\n')
+    assert.match(css, /\.pd-dock\.is-collapsed \.pd-dock-collapse svg\{transform:rotate\(180deg\)\}/)
+    assert.match(css, /\.pd-dock\.is-collapsed \.pd-dock-bar\{padding:7px 12px\}/)
+    const t1 = byClass('pd-dock-collapse')
+    assert.equal(t1.props.type, 'button')
+    assert.equal(t1.props['aria-expanded'], 'true')
+    assert.equal(t1.props['aria-controls'], 'pd-dock-body')
+    assert.equal(t1.props['aria-label'], '收起进度条')
+
+    // 点箭头收起 → 只剩单行摘要
+    t1.props.onClick({})
+    await flush()
+    assert.equal(rt.tree.props['data-collapsed'], 'true')
+    assert.match(rt.tree.props.className, /\bis-collapsed\b/)
+    assert.equal(byClass('pd-dock-track'), null, '收起后不渲染进度轨')
+    assert.equal(byClass('pd-dock-stages'), null, '收起后不渲染进展线')
+    assert.equal(byClass('pd-dock-foot-note'), null, '收起后不渲染脚注')
+    assert.equal(byClass('pd-dock-basis'), null, '收起后不渲染依据徽标')
+    assert.equal(byClass('pd-dock-complexity'), null, '收起后不渲染复杂度徽标')
+    assert.ok(byClass('pd-dock-summary'), '摘要按钮仍在')
+    assert.ok(byClass('pd-dock-gear'), '收起后仍能打开设置')
+    assert.equal(textOf(byClass('pd-dock-title')), '可收缩的进度条', '摘要仍显示任务标题')
+    assert.match(textOf(byClass('pd-dock-state')), /进行中/, '摘要仍显示状态')
+    assert.match(textOf(byClass('pd-dock-pct')), /%$/, '摘要仍显示百分比')
+    const t2 = byClass('pd-dock-collapse')
+    assert.equal(t2.props['aria-expanded'], 'false')
+    assert.equal(t2.props['aria-label'], '展开进度详情')
+    assert.equal(JSON.parse(storage.data['dsh-session-progress:prefs:v1']).collapsed, true, '收起状态写入偏好')
+    // 收起时点齿轮：先展开再打开设置面板
+    byClass('pd-dock-gear').props.onClick({})
+    await flush()
+    assert.equal(rt.tree.props['data-collapsed'], 'false', '点齿轮会先展开')
+    assert.ok(find(rt.tree, (n) => n.props && n.props.id === 'pd-dock-settings'), '设置面板可见')
+    assert.equal(JSON.parse(storage.data['dsh-session-progress:prefs:v1']).collapsed, false)
+    // 再收起 → 面板一并收起；点标题摘要 → 展开回来
+    byClass('pd-dock-collapse').props.onClick({})
+    await flush()
+    assert.equal(rt.tree.props['data-collapsed'], 'true')
+    assert.equal(find(rt.tree, (n) => n.props && n.props.id === 'pd-dock-settings'), null, '收起时设置面板不显示')
+    byClass('pd-dock-summary').props.onClick({})
+    await flush()
+    assert.equal(rt.tree.props['data-collapsed'], 'false', '点标题摘要可展开')
+    assert.ok(byClass('pd-dock-track'))
+    // 最后收起来，卸载后模拟刷新页面重新加载插件
+    byClass('pd-dock-collapse').props.onClick({})
+    await flush()
+  } finally {
+    rt.unmount()
+  }
+
+  const second = loadPlugin(server.fetchImpl, undefined, storage)
+  const rt2 = mount(second.kit, second.registrations['conversation.input.dock'].comp, { sessionId: 'sid-collapse' })
+  await flush()
+  try {
+    assert.equal(rt2.tree.props['data-collapsed'], 'true', '刷新后从偏好恢复收起状态')
+    assert.equal(find(rt2.tree, (n) => n.props && n.props.className === 'pd-dock-track'), null, '恢复收起后不渲染进度轨')
+    assert.equal(find(rt2.tree, (n) => n.props && n.props.className === 'pd-dock-collapse').props['aria-label'], '展开进度详情')
+    assert.ok(find(rt2.tree, (n) => n.props && n.props.className === 'pd-dock-title'), '恢复收起后仍显示摘要标题')
+  } finally {
+    rt2.unmount()
+  }
+})
+
+test('前沿遥测：渲染 token/缓存/工具/步骤/改动/节奏、健康雷达、子智能体逐个进度，并可从设置关闭', async () => {
+  const now = Date.now()
+  const server = makeServer({
+    live: {
+      state: 'running', stateLabel: '进行中', percent: 64, phase: 'coding', phaseLabel: '编码实现中', turnNo: 3, auto: true,
+      progressBasis: 'todo', todoDone: 2, todoTotal: 3, todoNow: '升级进度条视觉',
+      turnStartedAt: new Date(now - 180000).toISOString(),
+      etaAt: new Date(now + 600000).toISOString(), etaMs: 600000, etaText: '预计 10 分钟后完成', etaConfidence: 'high',
+      telemetry: {
+        tokens: { input: 900, output: 5200, cacheRead: 4100, cacheWrite: 100, context: 5000 },
+        cacheHitRate: 0.82,
+        tools: { calls: 9, errors: 2, errorRate: 0.222, repeated: null },
+        steps: 12,
+        code: { edits: 3, files: 2, linesAdded: 120, linesRemoved: 14 }
+      },
+      pace: { samples: 4, avgMs: 125000, lastMs: 90000, trend: 'faster', confidence: 'high' },
+      health: { score: 85, level: 'notice', signals: [{ key: 'error-rate', tone: 'warn', label: '失败率偏高', detail: '2/9 次工具调用失败' }] },
+      agents: [
+        { id: 'a1', label: '排版工程师', state: 'running', stateLabel: '进行中', phaseLabel: '编码实现中', percent: 45, active: true },
+        { id: 'a2', label: '测试工程师', state: 'ended', stateLabel: '已结束', percent: 100, active: false }
+      ],
+      agentTotal: 2, agentActive: 1
+    },
+    title: '前沿遥测任务'
+  })
+  const storage = memoryStorage()
+  const { registrations, kit } = loadPlugin(server.fetchImpl, undefined, storage)
+  const dock = registrations['conversation.input.dock']
+  const rt = mount(kit, dock.comp, { sessionId: 'sid-tel' })
+  await flush()
+  try {
+    const metric = (k) => find(rt.tree, (n) => n.props && n.props['data-metric'] === k)
+    for (const k of ['tokens', 'cache', 'tools', 'steps', 'code', 'pace']) assert.ok(metric(k), '应渲染遥测项 ' + k)
+    assert.match(textOf(metric('tokens')), /5\.2k tok/)
+    assert.match(textOf(metric('cache')), /82%/)
+    assert.equal(metric('tools').props['data-tool-errors'], 2)
+    assert.match(String(metric('tools').props.className), /is-err/)
+    assert.match(textOf(metric('tool'+'s')), /失败 2/)
+    assert.match(textOf(metric('code')), /\+120 \/ −14 行/)
+    assert.equal(metric('pace').props['data-pace-trend'], 'faster')
+    assert.match(textOf(metric('pace')), /加快/)
+
+    const health = find(rt.tree, (n) => n.props && n.props['data-health'])
+    assert.ok(health, '应渲染健康徽标')
+    assert.equal(health.props['data-health'], 'notice')
+    assert.match(String(health.props.className), /is-notice/)
+    assert.match(textOf(health), /失败率偏高/)
+    const sig = find(rt.tree, (n) => n.props && n.props['data-signal'] === 'error-rate')
+    assert.ok(sig, '应渲染健康提醒信号')
+    assert.match(String(sig.props.className), /is-warn/)
+    assert.match(textOf(sig), /2\/9 次工具调用失败/)
+
+    const agents = find(rt.tree, (n) => n.props && n.props['data-agent'] === undefined ? false : n.props['data-agent'] === 'a1')
+    assert.ok(agents, '应渲染子智能体 a1 卡片')
+    assert.match(String(agents.props.className), /is-active/)
+    assert.match(textOf(agents), /排版工程师/)
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-agent'] === 'a2').props['data-agent-state'], 'ended')
+    const eta = find(rt.tree, (n) => n.props && n.props['data-eta-confidence'])
+    assert.ok(eta, 'ETA 应带置信度标记')
+    assert.equal(eta.props['data-eta-confidence'], '高')
+    assert.match(eta.props.title, /置信度：高/)
+
+    // 设置面板关闭「本轮遥测」与「健康信号」后，对应区块消失、子智能体逐个进度也随 showAgents 关闭。
+    const gear = find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-gear')
+    gear.props.onClick({})
+    await flush()
+    find(rt.tree, (n) => n.props && n.props['data-pref'] === 'showTelemetry').props.onClick({})
+    await flush()
+    assert.equal(metric('tokens'), null, '关闭遥测后不再渲染遥测条')
+    find(rt.tree, (n) => n.props && n.props['data-pref'] === 'showHealth').props.onClick({})
+    await flush()
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-health']), null, '关闭健康信号后不再渲染徽标与提醒')
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-signal']), null)
+    find(rt.tree, (n) => n.props && n.props['data-pref'] === 'showAgents').props.onClick({})
+    await flush()
+    assert.equal(find(rt.tree, (n) => n.props && String(n.props.className || '').includes('pd-dock-agents-row')), null, '关闭子智能体后不再渲染逐个进度')
+  } finally {
+    rt.unmount()
+  }
+})
