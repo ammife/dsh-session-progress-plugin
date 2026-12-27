@@ -848,6 +848,80 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
       return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (Math.round(a * 1000) / 1000) + ')'
     }
 
+    // ---- 动效画布共享调度器（性能）：所有极光流 / 点阵星云进度条共用同一个 requestAnimationFrame 循环。
+    // 页面隐藏时停帧；离屏（IntersectionObserver 判定不可见）的画布跳过绘制；最后一个画布卸载后彻底停止。
+    var fxJobs = new Map()
+    var fxJobSeq = 0
+    var fxRaf = null
+    var fxLastTs = 0
+    var fxVisBound = false
+    function fxGetRaf() {
+      try {
+        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') return function (fn) { return window.requestAnimationFrame(fn) }
+        if (typeof requestAnimationFrame === 'function') return function (fn) { return requestAnimationFrame(fn) }
+      } catch (e) { /* ignore */ }
+      return null
+    }
+    function fxCancelled(rafId) {
+      try {
+        if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') { window.cancelAnimationFrame(rafId); return }
+        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId)
+      } catch (e) { /* ignore */ }
+    }
+    function fxDocVisible() {
+      try { return typeof document === 'undefined' || document.visibilityState !== 'hidden' } catch (e) { return true }
+    }
+    function fxCancelFrame() {
+      if (fxRaf != null) fxCancelled(fxRaf)
+      fxRaf = null
+      fxLastTs = 0
+    }
+    function fxStep(ts) {
+      fxRaf = null
+      if (!fxJobs.size || !fxDocVisible()) { fxLastTs = 0; return }
+      var now = typeof ts === 'number' ? ts : Date.now()
+      var dt = fxLastTs ? Math.min(0.1, Math.max(0, (now - fxLastTs) / 1000)) : 0
+      fxLastTs = now
+      var active = false
+      fxJobs.forEach(function (job) {
+        if (!job || job.dead || !job.onScreen) return
+        active = true
+        try { job.step(now, dt) } catch (e) { /* 单个画布出错不影响其它画布 */ }
+      })
+      if (active) fxSchedule()
+      else fxLastTs = 0
+    }
+    function fxSchedule() {
+      if (fxRaf != null || !fxJobs.size || !fxDocVisible()) return
+      var raf = fxGetRaf()
+      if (!raf) return
+      fxRaf = raf(fxStep)
+    }
+    function fxOnVisibility() {
+      if (fxDocVisible()) fxSchedule()
+      else fxCancelFrame()
+    }
+    function fxRegisterJob(job) {
+      var id = ++fxJobSeq
+      fxJobs.set(id, job)
+      if (!fxVisBound) {
+        fxVisBound = true
+        try { if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') document.addEventListener('visibilitychange', fxOnVisibility) } catch (e) { /* ignore */ }
+      }
+      fxSchedule()
+      return function () {
+        job.dead = true
+        fxJobs.delete(id)
+        if (!fxJobs.size) {
+          fxCancelFrame()
+          if (fxVisBound) {
+            fxVisBound = false
+            try { if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') document.removeEventListener('visibilitychange', fxOnVisibility) } catch (e) { /* ignore */ }
+          }
+        }
+      }
+    }
+
     /** A 极光流：两团缓慢漂移的弥散光晕 + 三条相位/方向各异的极光波带（波峰描边 + 向下渐隐）。 */
     function drawAuroraSkin(ctx, w, h, t, fx) {
       ctx.clearRect(0, 0, w, h)
@@ -1356,20 +1430,13 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
         try { ctx = canvas.getContext('2d') } catch (e) { ctx = null }
         if (!ctx) return undefined
         var disposed = false
-        var rafId = null
-        var last = 0
         var acc = 0
         var t0 = 0.6
         var size = { w: 0, h: 0 }
-        var raf = null
-        try {
-          if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') raf = function (fn) { return window.requestAnimationFrame(fn) }
-          else if (typeof requestAnimationFrame === 'function') raf = function (fn) { return requestAnimationFrame(fn) }
-        } catch (e) { raf = null }
-        function isVisible() {
-          try { return typeof document === 'undefined' || document.visibilityState !== 'hidden' } catch (e) { return true }
-        }
+        var sizeDirty = true
         function measure() {
+          if (!sizeDirty && size.w > 0 && size.h > 0) return
+          sizeDirty = false
           var w = 0
           var h = 0
           try {
@@ -1404,59 +1471,52 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
         try {
           reduced = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
         } catch (e) { reduced = false }
-        function frame(now) {
-          rafId = null
-          if (disposed) return
-          var ts = typeof now === 'number' ? now : Date.now()
-          if (!last) last = ts
-          var dt = Math.min(0.1, Math.max(0, (ts - last) / 1000))
-          last = ts
-          acc += dt
-          if (acc >= 0.033) {
-            t0 += acc
-            acc = 0
-            paint()
-          }
-          if (!disposed && raf && isVisible()) rafId = raf(frame)
-        }
-        function stop() {
-          if (rafId != null) {
-            try {
-              if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(rafId)
-              else if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId)
-            } catch (e) { /* ignore */ }
-          }
-          rafId = null
-        }
-        function start() {
-          if (disposed || reduced || !raf || rafId != null) return
-          last = 0
-          acc = 0
-          rafId = raf(frame)
-        }
         var ro = null
-        if (typeof ResizeObserver === 'function') {
-          try { ro = new ResizeObserver(function () { paint() }); ro.observe(canvas) } catch (e) { ro = null }
-        }
-        function onVis() {
-          if (isVisible()) { if (reduced) paint(); else start() }
-          else stop()
-        }
-        function onResize() { paint() }
+        var io = null
+        var unregister = null
         paint()
         fxCtlRef.current = { redraw: function () { if (!disposed) paint() } }
-        start()
+        if (!reduced && fxGetRaf()) {
+          // 注册到模块级共享调度器：多个进度条共用同一个 rAF；页面隐藏自动停帧；离屏画布跳过绘制。
+          var job = {
+            dead: false,
+            onScreen: true,
+            step: function (now, dt) {
+              if (disposed) return
+              acc += dt
+              if (acc >= 0.033) {
+                t0 += acc
+                acc = 0
+                paint()
+              }
+            }
+          }
+          unregister = fxRegisterJob(job)
+          if (typeof IntersectionObserver === 'function') {
+            try {
+              io = new IntersectionObserver(function (entries) {
+                var entry = entries && entries.length ? entries[entries.length - 1] : null
+                job.onScreen = !!(entry && entry.isIntersecting !== false)
+                if (job.onScreen && !disposed) fxSchedule()
+              })
+              io.observe(canvas)
+            } catch (e) { io = null }
+          }
+        }
+        if (typeof ResizeObserver === 'function') {
+          try { ro = new ResizeObserver(function () { sizeDirty = true; paint() }); ro.observe(canvas) } catch (e) { ro = null }
+        }
+        function onResize() { sizeDirty = true; paint() }
         try {
-          if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') document.addEventListener('visibilitychange', onVis)
           if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('resize', onResize)
         } catch (e) { /* ignore */ }
         return function () {
           disposed = true
-          stop()
           fxCtlRef.current = null
+          if (unregister) unregister()
+          try { if (io && typeof io.disconnect === 'function') io.disconnect() } catch (e) { /* ignore */ }
           try { if (ro && typeof ro.disconnect === 'function') ro.disconnect() } catch (e) { /* ignore */ }
           try {
-            if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') document.removeEventListener('visibilitychange', onVis)
             if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize)
           } catch (e) { /* ignore */ }
         }

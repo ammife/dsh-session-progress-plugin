@@ -42,18 +42,18 @@
 - **子智能体逐个进度**：增量扫描会话日志，合并本轮直接子智能体的状态、阶段、进度与剩余用时，并计入父会话 ETA。
 - **SSE 实时推送**：`/stream` 推送变化，断开或不可用时自动回退 `/live` 轮询。
 - **一键复制进展摘要**：把标题、状态、百分比、ETA、清单、遥测、健康提醒与子智能体拼成纯文本复制。
-- **外观与偏好**：**8 套主题**——跟随 DSH / 墨蓝 / 暖纸 / 松林 / 暮霞，以及三套独立动效皮肤：**极光流 `aurora`**（边缘极光旋转 + 进度轨流动光带 + 画面渲染的极光幕布与星点）、**点阵星云 `matrix`**（点阵闪耀进度轨 + 实时点阵星云画布，暗色发光 / 浅色点彩自动适配）、**液态金属 `chrome`**（金属扫光边框 + 标题与进度填充的流光渐变，纯 CSS 零画布）——与 **7 个显示开关**（ETA、复杂度、节点时间、子智能体、遥测、健康信号、接管任务清单），另有收起状态；偏好保存在浏览器 `localStorage`。三套动效皮肤同样显示暂停/终止/继续按钮与错误诊断块，不隐藏控制与无障碍语义，并在 `prefers-reduced-motion` 下停用画布与装饰动画。可编辑预览见 `design/preview/v0.5-skins-preview.html`，实拍图见 `design/v0.5-skins-preview.png`。
+- **外观与偏好**：**8 套主题**——跟随 DSH / 墨蓝 / 暖纸 / 松林 / 暮霞，以及三套独立动效皮肤：**极光流 `aurora`**（边缘极光旋转 + 进度轨流动光带 + 画面渲染的极光幕布与星点）、**点阵星云 `matrix`**（点阵闪耀进度轨 + 实时点阵星云画布，暗色发光 / 浅色点彩自动适配）、**液态金属 `chrome`**（金属扫光边框 + 标题与进度填充的流光渐变，纯 CSS 零画布）——与 **7 个显示开关**（ETA、复杂度、节点时间、子智能体、遥测、健康信号、接管任务清单），另有收起状态；偏好保存在浏览器 `localStorage`。三套动效皮肤同样显示暂停/终止/继续按钮与错误诊断块，不隐藏控制与无障碍语义，并在 `prefers-reduced-motion` 下停用画布与装饰动画。画布共用**模块级唯一一条 rAF 循环**（约 30fps 节流）：页面隐藏时自动停帧、离屏画布（`IntersectionObserver`）跳过绘制、最后一个画布卸载即取消挂起帧并解绑监听。可编辑预览见 `design/preview/v0.5-skins-preview.html`，实拍图见 `design/v0.5-skins-preview.png`。
 
 ### 会话插件附带内容
 
 | 附带内容 | 位置 | 说明 |
 | --- | --- | --- |
-| Host 服务与 Web 路由 | `dsh-session-progress/index.js` | 提供 Cordis 服务 `sessionProgress`，注册本机只读 HTTP 路由 `/plugins/dsh-session-progress/{live,turn,stream}` |
+| Host 服务与 Web 路由 | `dsh-session-progress/index.js` | 提供 Cordis 服务 `sessionProgress`，注册本机 HTTP 路由 `/plugins/dsh-session-progress/{live,turn,stream,control}`（前三条只读，`/control` 为控制用 POST） |
 | 事件解析与推算引擎 | `dsh-session-progress/shared/activity.js` | 零依赖纯函数：读取真实会话事件，计算本轮状态、进度、进展线、ETA、复杂度、遥测、健康分与子智能体合并 |
 | 对话页 Web 客户端 | `dsh-session-progress/client.js` | 挂载进度条与轮末提示条两个 UI 组件，包含主题、设置、折叠、复制与 SSE/轮询 |
 | 插件声明与 Bundle 注册 | `dsh-session-progress/package.json`、`cordis.patch.yml` | npm 元数据、DSH 客户端入口声明与 profile bundle 注册补丁 |
 | 图标 | `dsh-session-progress/icon.svg` | 插件图标（内联 SVG，无外部资源） |
-| 测试与 CI | `dsh-session-progress/tests/`、`.github/workflows/ci.yml` | 71 项单测（Node 内置测试运行器；activity 27 / live 5 / dock 23 / control 16），GitHub Actions 在 Node 22 与 24 上运行语法检查与 `npm test` |
+| 测试与 CI | `dsh-session-progress/tests/`、`.github/workflows/ci.yml` | 74 项单测（Node 内置测试运行器；activity 27 / live 5 / dock 26 / control 16），GitHub Actions 在 Node 22 与 24 上运行语法检查与 `npm test` |
 | 文档 | `README.md`、`DESIGN.md`、`CHANGELOG.md`、`CONTRIBUTING.md`、`SECURITY.md` | 安装使用、详细设计、版本记录、贡献与安全说明 |
 
 ### 它不会做什么（边界与模型体验）
@@ -79,7 +79,7 @@
 ## 环境要求
 
 - **Node.js ≥ 22.15**（依赖内置 `node:zlib` 的 zstd 解压能力；Node 24 / 26 同样受支持）。
-- 可加载 bundle 插件的 **DSH** 桌面版或 Web 版（开发与验证基于 DSH desktop profile）。
+- 可加载 bundle 插件的 **DSH** 桌面版或 Web 版（开发与验证基于 DSH desktop profile）。兼容范围见 `package.json` 的 `engines.dsh`：`>=0.3.0-rc.5 <0.3.1 || >=0.4.0-rc.1 <0.5.0`。当前实机运行在 **0.3.0-rc.5**；**0.4.0-rc.1** 已按其发布包源码逐项核对宿主契约（`sessionController` / agent-loop / `sessionAutoResume` / `goals` / `subagents` / webserver / 持久化文件布局 / 客户端槽位与模块表），实机复核需等桌面端升级到 0.4.0-rc.1 后再验证。
 - 无任何运行时第三方依赖；`react` 由宿主提供。
 
 ## 安装
@@ -131,7 +131,7 @@ npm test          # 等价于 node --test tests/activity.test.mjs tests/live.tes
 node --check client.js && node --check index.js && node --check shared/activity.js
 ```
 
-测试使用 Node 内置测试运行器与假 React / 假 HTTP / 临时目录会话日志，不需要真实浏览器或真实会话。当前共 **71 项**（activity 27、live 5、dock 23、control 16）。
+测试使用 Node 内置测试运行器与假 React / 假 HTTP / 临时目录会话日志，不需要真实浏览器或真实会话。当前共 **74 项**（activity 27、live 5、dock 26、control 16）。
 
 修改源码后的生效方式：
 

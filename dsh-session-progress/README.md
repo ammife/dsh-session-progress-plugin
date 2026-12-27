@@ -24,7 +24,7 @@
 | 结束后想回看或转发 | **每轮结束提示条**（本轮结束 / 已交付 / 出错 / 已中断 / 输出截断，附用时、工具次数等）与**一键复制纯文本进展摘要** |
 | 界面不合口味或与原生面板重复 | 点标题/箭头**收成单行**；**可逆接管原生任务清单**；**8 套主题**（5 套静态配色 + 3 套动效皮肤：极光流 `aurora` / 点阵星云 `matrix` / 液态金属 `chrome`）与 **7 个显示开关**（ETA、复杂度、节点时间、子智能体、遥测、健康信号、接管任务清单） |
 
-**附带内容**：一个 Cordis Host 服务（`sessionProgress`）与 4 条本机路由（只读的 `/live`、`/turn`、`/stream`，SSE 失败自动回退轮询；控制用的 `POST /control`）、零依赖的事件解析与推算引擎、纯函数错误诊断层、会话控制层、对话页客户端（进度条 + 轮末提示条）、插件图标、bundle 注册补丁、71 项单测与 CI 配置。
+**附带内容**：一个 Cordis Host 服务（`sessionProgress`）与 4 条本机路由（只读的 `/live`、`/turn`、`/stream`，SSE 失败自动回退轮询；控制用的 `POST /control`）、零依赖的事件解析与推算引擎、纯函数错误诊断层、会话控制层、对话页客户端（进度条 + 轮末提示条）、插件图标、bundle 注册补丁、74 项单测与 CI 配置。
 
 **它不是什么**：不是 DSH 官方插件；不注册模型工具、不改 agent-loop、不直接写会话日志；控制动作只通过宿主公开服务（`sessionController`、`goals`、`subagents`、`sessionAutoResume`）完成，「继续」在原生重试不可用时会向该会话投递一条带固定来源的续做消息；不建任务库、不发起外部网络请求、不上传数据；无第三方运行时依赖。进度、ETA 与健康分均为启发式展示，不代表交付承诺或质量结论。
 
@@ -91,7 +91,7 @@ DSH 会话进度插件 `dsh-session-progress-plugin`，只做「真实会话实�
 
 在 DSH profile 的 `package.json`（通常位于 `~/.dsh/profiles/<profile>/package.json`）中：
 
-1. `dependencies` 增加 `"dsh-session-progress-plugin": "link:/absolute/path/to/dsh-session-progress-plugin/dsh-session-progress"`（或发布后直接写版本号，如 `"^0.3.0"`）；
+1. `dependencies` 增加 `"dsh-session-progress-plugin": "link:/absolute/path/to/dsh-session-progress-plugin/dsh-session-progress"`（或发布后直接写版本号，如 `"^0.6.0"`）；
 2. `dsh.profile.bundles` 增加 `"dsh-session-progress-plugin"`；
 3. 在 profile 目录执行 `pnpm install`（或由 DSH 插件管理器安装本地路径）；若手工建立链接，`<profile>/node_modules/dsh-session-progress-plugin` 应指向插件的 `dsh-session-progress` 目录；
 4. 重启 DSH 并刷新页面：对话输入框上方显示进度条，每轮末尾显示提示条。
@@ -104,7 +104,7 @@ npm test
 node --check client.js && node --check index.js && node --check control.js && node --check shared/activity.js && node --check shared/diagnosis.js
 ```
 
-全部使用 Node 内置测试运行器 + 假 React/假 HTTP 运行时，不需要真实浏览器或真实会话。当前共 **71 项**（activity 27、live 5、dock 23、control 16）。
+全部使用 Node 内置测试运行器 + 假 React/假 HTTP 运行时，不需要真实浏览器或真实会话。当前共 **74 项**（activity 27、live 5、dock 26、control 16）。
 
 ## 前沿能力（2026-12-26 升级）
 
@@ -115,7 +115,33 @@ node --check client.js && node --check index.js && node --check control.js && no
 - **SSE 实时推送**：`/stream` 已如上所述；`/live` 轮询保留为兜底。
 - **复制进展摘要**：顶栏 `pd-dock-copy` 按钮一键复制纯文本进展摘要（标题、状态、百分比、ETA、进展线、遥测、健康提醒、子智能体），成功 1.6 秒内显示勾选态。
 - **显示偏好**：设置面板含主题皮肤与 7 个开关（见上），连同 `collapsed` 一起存于 `dsh-session-progress:prefs:v1`。
-- **测试**：`tests/` 共 71 项（activity 27 + live 5 + dock 23 + control 16），全部通过。Host 路由共 4 条：`/live`、`/stream`、`/turn`、`/control`。
+- **测试**：`tests/` 共 74 项（activity 27 + live 5 + dock 26 + control 16），全部通过。Host 路由共 4 条：`/live`、`/stream`、`/turn`、`/control`。
+
+## 兼容性与动效性能（v0.6.0）
+
+### DSH 0.4.0-rc.1 适配
+
+`package.json` 的 `engines.dsh` 声明兼容范围：`>=0.3.0-rc.5 <0.3.1 || >=0.4.0-rc.1 <0.5.0`。按 DSH 0.4.0-rc.1 发布包源码逐项核对，本插件用到的宿主契约全部保持不变，因此**离线调用无需改动**：
+
+| 使用到的契约 | 0.4.0-rc.1 核对结果 |
+| --- | --- |
+| `sessionController.prompt` / `cancel` / `resolveAgent` | 请求/响应签名与空内容 retry 判定（`CONTINUABLE_FAILURES` 7 项、`NO_CONTINUABLE_FAILURE_OR_PENDING_INPUT`）不变 |
+| `agents` / agent-loop `cancel` / `whenIdle` / `followup` / inbox | `cancel(cause, {keepInbox})`、`whenIdle()`、`nextTurn/nextStep` 等语义不变 |
+| `sessionAutoResume.watch/decide`、`goals.get/pause/resume`、`subagents.interrupt/listDescendants` | 方法名、参数与返回结构不变 |
+| `webServer.register`（exact 路由、`PeerScope` 所有者判定） | 路由结构与 owner 身份判定不变 |
+| 会话持久化文件布局（`session.v4.jsonl.zstd`） | 文件名与 v4 格式不变，只读扫描逻辑不变 |
+| 客户端槽位 `conversation.chat.turnTail` / `conversation.input.dock` 与 `require('react')` 模块表 | 槽位名、注册选项、共享 React 模块不变；用到的 3 个 `--dsh-composer-*` CSS 变量仍存在 |
+
+> 验证口径：0.4.0-rc.1 为**发布包源码级契约核对**，实机复核需等桌面端升级到该版本后再做；当前实机运行版本为 0.3.0-rc.5。
+
+### 动效画布共享调度
+
+- 所有「极光流 / 点阵星云」进度条共用**模块级唯一一条 `requestAnimationFrame` 循环**（取代原先每个画布各自一条），约 30fps 节流（累积 ≥33ms 才绘制一帧）。
+- 页面隐藏（`visibilitychange`）时取消挂起帧并停排；回到可见自动恢复。
+- 每块画布由 `IntersectionObserver` 判定可见性，离屏画布跳过绘制；回到视口恢复。
+- 最后一个画布卸载时取消挂起帧并解绑监听；`prefers-reduced-motion: reduce` 时只静态绘制一帧、不进入循环。
+- 尺寸只在 `ResizeObserver` / window resize 后重新测量（`sizeDirty`），常规帧不再反复读 `getBoundingClientRect`。
+- 性能与调度回归测试（`tests/dock.test.mjs` 新增 3 项）：多画布共享单循环、隐藏/可见、离屏跳帧、减少动效模式。
 
 ## 会话控制与错误诊断（v0.4.0）
 

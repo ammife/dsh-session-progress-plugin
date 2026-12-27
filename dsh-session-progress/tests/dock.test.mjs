@@ -148,19 +148,25 @@ function textOf(tree) {
   return kids.map(textOf).join('')
 }
 
-function loadPlugin(fetchImpl, timers, storage, docEl) {
+function loadPlugin(fetchImpl, timers, storage, docEl, extras) {
   let captured = null
   const createdStyles = []
+  const docListeners = new Map()
   const doc = {
     visibilityState: 'visible',
     baseURI: 'http://127.0.0.1:50010/conversation/abc',
-    addEventListener() {},
-    removeEventListener() {},
+    addEventListener(type, fn) { if (!docListeners.has(type)) docListeners.set(type, new Set()); docListeners.get(type).add(fn) },
+    removeEventListener(type, fn) { if (docListeners.has(type)) docListeners.get(type).delete(fn) },
     getElementById() { return null },
     createElement() { const el = { textContent: '', parentNode: null }; createdStyles.push(el); return el },
     head: { appendChild(el) { el.parentNode = { removeChild(node) { if (node === el) el.removed = true } } } }
   }
   if (docEl) doc.documentElement = docEl
+  function fireDoc(type) {
+    const set = docListeners.get(type)
+    if (!set) return
+    for (const fn of Array.from(set)) fn({ type })
+  }
   const intervals = []
   const sandbox = {
     window: { __ModuleLoader__: { load(def) { captured = def } } },
@@ -173,6 +179,14 @@ function loadPlugin(fetchImpl, timers, storage, docEl) {
   }
   if (storage) sandbox.window.localStorage = storage
   sandbox.window.document = doc
+  if (extras) {
+    for (const key of ['requestAnimationFrame', 'cancelAnimationFrame', 'matchMedia', 'devicePixelRatio', 'addEventListener', 'removeEventListener']) {
+      if (extras[key] !== undefined) sandbox.window[key] = extras[key]
+    }
+    for (const key of ['IntersectionObserver', 'ResizeObserver']) {
+      if (extras[key] !== undefined) sandbox[key] = extras[key]
+    }
+  }
   vm.createContext(sandbox)
   vm.runInContext(CLIENT_SRC, sandbox, { filename: 'client.js' })
   assert.ok(captured && typeof captured.factory === 'function', 'ModuleLoader.load 应被调用')
@@ -191,7 +205,7 @@ function loadPlugin(fetchImpl, timers, storage, docEl) {
     }
   }
   plugin.apply(fakeCtx)
-  return { plugin, registrations, intervals, kit, createdStyles }
+  return { plugin, registrations, intervals, kit, createdStyles, doc, docListeners, fireDoc }
 }
 
 /** 假的会话实况接口：GET /live?sessionId= 返回 { ok, sessionId, title, live }（只有本插件自己的数据，没有 task 浮层）。 */
@@ -1423,6 +1437,181 @@ test('三套动效皮肤：极光流 / 点阵星云 / 液态金属可在设置�
   } finally {
     rt3.unmount()
   }
+})
+
+// ---------------------------------------------------------------------------
+// 动效画布性能（共享 rAF / 页面隐藏停帧 / 离屏跳帧）
+// ---------------------------------------------------------------------------
+
+function makeFxExtras() {
+  const raf = { seq: 0, calls: 0, pending: new Map(), cancelled: [] }
+  const ioInstances = []
+  class FakeIO {
+    constructor(cb) { this.cb = cb; this.targets = []; ioInstances.push(this) }
+    observe(el) { this.targets.push(el) }
+    disconnect() { this.disconnected = true }
+    emit(isIntersecting) { this.cb([{ isIntersecting, target: this.targets[0] }]) }
+  }
+  const extras = {
+    requestAnimationFrame(fn) { raf.calls++; const id = ++raf.seq; raf.pending.set(id, fn); return id },
+    cancelAnimationFrame(id) { raf.cancelled.push(id); raf.pending.delete(id) },
+    matchMedia() { return { matches: false } },
+    IntersectionObserver: FakeIO
+  }
+  // 手动跑一帧：取出最早挂起的回调并执行
+  function runFrame(ts) {
+    const first = Array.from(raf.pending.keys())[0]
+    if (first === undefined) return false
+    const fn = raf.pending.get(first)
+    raf.pending.delete(first)
+    fn(ts)
+    return true
+  }
+  return { raf, ioInstances, extras, runFrame }
+}
+
+function makeFxFetch() {
+  return (url) => {
+    const m = /[?&]sessionId=([^&]+)/.exec(String(url))
+    const sid = m ? decodeURIComponent(m[1]) : ''
+    return Promise.resolve({
+      ok: true, status: 200,
+      json: () => Promise.resolve({
+        ok: true, sessionId: sid, title: '',
+        live: { state: 'running', stateLabel: '进行中', percent: 30, phase: 'coding', phaseLabel: '编码实现中', turnNo: 1 }
+      })
+    })
+  }
+}
+
+test('动效画布性能：多个进度条共用同一个 rAF 循环（不再每个画布各起一个），全部卸载后取消挂起帧并停调度', async () => {
+  const storage = memoryStorage()
+  storage.setItem('dsh-session-progress:prefs:v1', JSON.stringify({ theme: 'aurora' }))
+  const { raf, extras, runFrame } = makeFxExtras()
+  const env = loadPlugin(makeFxFetch(), undefined, storage, undefined, extras)
+  const dock = env.registrations['conversation.input.dock']
+  const rtA = mount(env.kit, dock.comp, { sessionId: 'sid-fx-a' })
+  await flush()
+  try {
+    const canvasA = find(rtA.tree, (n) => n.type === 'canvas')
+    assert.ok(canvasA, '极光流皮肤应渲染画布')
+    assert.equal(canvasA.props.className, 'pd-dock-fx pd-dock-fx-aurora')
+    assert.equal(raf.calls, 1, '第一个画布启动共享循环')
+    assert.equal(raf.pending.size, 1)
+
+    const rtB = mount(env.kit, dock.comp, { sessionId: 'sid-fx-b' })
+    await flush()
+    assert.ok(find(rtB.tree, (n) => n.type === 'canvas'))
+    assert.equal(raf.calls, 1, '第二个画布复用同一个 rAF 循环，不再各自 new 一个')
+    assert.equal(raf.pending.size, 1, '任一时刻全局只挂起一帧')
+
+    const clears = () => env.kit.canvasState.calls.filter((c) => c === 'clearRect').length
+    // 第一帧只建立时间基线（dt=0，不绘制），第二帧间隔 40ms 才真正出画
+    assert.equal(runFrame(1000), true)
+    assert.equal(raf.pending.size, 1, '一帧结束后只续排一帧（不是每画布一帧）')
+    assert.equal(raf.calls, 2, '一帧只触发一次新的 rAF 申请')
+    const before = clears()
+    assert.equal(runFrame(1040), true)
+    assert.equal(raf.pending.size, 1)
+    assert.equal(raf.calls, 3, '第二帧仍只申请一次新的 rAF')
+    assert.ok(clears() - before >= 2, '共享循环一帧内驱动两个画布各绘制一次（实际新增清屏 ' + (clears() - before) + ' 次）')
+
+    // 卸载 A：循环继续为 B 服务
+    rtA.unmount()
+    assert.equal(raf.pending.size, 1, '卸载一个画布后另一个仍在调度')
+    // 卸载 B：取消挂起帧，不留下空转的 rAF
+    rtB.unmount()
+    assert.equal(raf.pending.size, 0, '全部卸载后不应留有挂起帧')
+    assert.ok(raf.cancelled.length >= 1, '全部卸载时应 cancelAnimationFrame')
+    assert.equal(raf.calls, 3, '全部卸载后不再申请新帧')
+    assert.equal((env.docListeners.get('visibilitychange') || new Set()).size, 0, '最后一个画布卸载后解绑 visibilitychange')
+  } finally {
+    rtA.unmount()
+  }
+})
+
+test('动效画布性能：页面隐藏时停止动画循环（cancelAnimationFrame），可见后恢复；减少动效模式不建循环', async () => {
+  const storage = memoryStorage()
+  storage.setItem('dsh-session-progress:prefs:v1', JSON.stringify({ theme: 'matrix' }))
+  const { raf, extras, runFrame } = makeFxExtras()
+  const env = loadPlugin(makeFxFetch(), undefined, storage, undefined, extras)
+  const dock = env.registrations['conversation.input.dock']
+  const rt = mount(env.kit, dock.comp, { sessionId: 'sid-fx-vis' })
+  await flush()
+  try {
+    assert.ok(find(rt.tree, (n) => n.type === 'canvas' && n.props.className === 'pd-dock-fx pd-dock-fx-matrix'))
+    assert.equal(raf.pending.size, 1)
+    const pendingId = Array.from(raf.pending.keys())[0]
+    env.doc.visibilityState = 'hidden'
+    env.fireDoc('visibilitychange')
+    assert.equal(raf.pending.size, 0, '隐藏后不再挂起动画帧')
+    assert.ok(raf.cancelled.includes(pendingId), '隐藏时取消了已排队的帧')
+    const callsHidden = raf.calls
+    assert.equal(runFrame(2000), false, '隐藏期间没有可跑的帧')
+    assert.equal(raf.calls, callsHidden, '隐藏期间不会排新帧')
+    env.doc.visibilityState = 'visible'
+    env.fireDoc('visibilitychange')
+    assert.equal(raf.pending.size, 1, '回到可见后恢复调度')
+    assert.equal(raf.calls, callsHidden + 1)
+    // 模拟一帧：点阵照常绘制
+    const fills = env.kit.canvasState.calls.filter((c) => c === 'fillRect').length
+    runFrame(3000) // 时间基线
+    runFrame(3040) // 间隔 40ms → 出画
+    assert.ok(env.kit.canvasState.calls.filter((c) => c === 'fillRect').length > fills, '恢复后一帧内继续绘制点阵')
+  } finally {
+    rt.unmount()
+  }
+  assert.equal((env.docListeners.get('visibilitychange') || new Set()).size, 0)
+
+  // prefers-reduced-motion: reduce → 只画静态一帧，不申请 rAF
+  const { raf: raf2, extras: extras2 } = makeFxExtras()
+  extras2.matchMedia = () => ({ matches: true })
+  const env2 = loadPlugin(makeFxFetch(), undefined, storage, undefined, extras2)
+  const rt2 = mount(env2.kit, env2.registrations['conversation.input.dock'].comp, { sessionId: 'sid-fx-reduced' })
+  await flush()
+  try {
+    assert.ok(find(rt2.tree, (n) => n.type === 'canvas'))
+    assert.equal(raf2.calls, 0, '减少动效模式不启动动画循环')
+    assert.ok(env2.kit.canvasState.calls.includes('fillRect'), '仍绘制一帧静态画面')
+  } finally {
+    rt2.unmount()
+  }
+})
+
+test('动效画布性能：IntersectionObserver 判定离屏的画布跳过绘制，回到视口自动恢复', async () => {
+  const storage = memoryStorage()
+  storage.setItem('dsh-session-progress:prefs:v1', JSON.stringify({ theme: 'aurora' }))
+  const { raf, ioInstances, extras, runFrame } = makeFxExtras()
+  const env = loadPlugin(makeFxFetch(), undefined, storage, undefined, extras)
+  const dock = env.registrations['conversation.input.dock']
+  const rtA = mount(env.kit, dock.comp, { sessionId: 'sid-fx-io-a' })
+  await flush()
+  const rtB = mount(env.kit, dock.comp, { sessionId: 'sid-fx-io-b' })
+  await flush()
+  try {
+    assert.equal(ioInstances.length, 2, '每个动效画布向共享的 IntersectionObserver 机制登记一个观察器')
+    // 两个画布都滚出视口：等挂起帧跑完后不再续排
+    ioInstances[0].emit(false)
+    ioInstances[1].emit(false)
+    assert.equal(runFrame(1000), true, '已挂起的一帧仍会执行')
+    assert.equal(raf.pending.size, 0, '全部离屏后不再续排动画帧')
+    const callsWhenOffscreen = raf.calls
+    assert.equal(raf.calls, callsWhenOffscreen)
+
+    // A 回到视口：恢复调度；一帧只画 A，离屏的 B 被跳过
+    ioInstances[0].emit(true)
+    assert.equal(raf.pending.size, 1, '有画布回到视口后恢复调度')
+    const clears = () => env.kit.canvasState.calls.filter((c) => c === 'clearRect').length
+    const before = clears()
+    assert.equal(runFrame(2000), true) // 时间基线（离屏期间时间已重置）
+    assert.equal(runFrame(2050), true) // 间隔 50ms → 出画
+    assert.equal(clears() - before, 1, '一帧只绘制在视口内的 A（离屏的 B 被跳过，实际清屏 ' + (clears() - before) + ' 次）')
+    assert.equal(raf.pending.size, 1, 'A 仍在视口内，继续续排')
+  } finally {
+    rtA.unmount()
+    rtB.unmount()
+  }
+  assert.equal(raf.pending.size, 0)
 })
 
 test('三套动效皮肤不劫持控制与无障碍：画布 aria-hidden、控制按钮与诊断块原样渲染，暂停态可一键继续', async () => {

@@ -2,6 +2,23 @@
 
 本项目的所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.6.0] - 2026-12-27
+
+### 变更
+
+- **适配 DSH 0.4.0-rc.1**：按 0.4.0-rc.1 发布包源码逐项核对宿主契约（`sessionController` / agent-loop / `sessionAutoResume` / `goals` / `subagents` / webserver / 会话持久化文件布局 / 客户端槽位与模块表 / 3 个 `--dsh-composer-*` CSS 变量），离线调用无需改动；`package.json` 的 `engines` 增加 `"dsh": ">=0.3.0-rc.5 <0.3.1 || >=0.4.0-rc.1 <0.5.0"`。当前实机运行版本为 0.3.0-rc.5，0.4.0-rc.1 的实机复核待桌面端升级后进行。
+- **动效画布性能：共享单 rAF 循环**。`client.js` 新增模块级调度器（`fxJobs` / `fxStep` / `fxSchedule` / `fxRegisterJob`）：所有「极光流 / 点阵星云」进度条共用同一 `requestAnimationFrame` 循环（约 30fps 节流），不再每个画布各起一条；页面隐藏（`visibilitychange`）停帧、回到可见恢复；`IntersectionObserver` 判定离屏的画布跳过绘制；最后一个画布卸载时取消挂起帧并解绑 `visibilitychange`；`prefers-reduced-motion: reduce` 仍只静态绘制一帧；尺寸仅在 `ResizeObserver` / window resize 后重新测量（`sizeDirty`），常规帧不再读 `getBoundingClientRect`。
+- 版本升至 0.6.0；描述同步（共享 rAF、隐藏停帧、离屏跳帧、DSH 0.3/0.4 兼容）。
+
+### 测试
+
+- `tests/dock.test.mjs` 新增 3 项性能回归测试（共 26 项，总 74 项）：多画布共享同一个 rAF（一次挂起、一次续排，帧内驱动两个画布各绘制一次，卸载后取消帧并解绑监听）；页面隐藏 `cancelAnimationFrame` / 可见后恢复绘制，以及减少动效模式不建循环；`IntersectionObserver` 离屏画布跳过绘制、回到视口恢复调度。
+- 测试 harness 扩展：`loadPlugin` 可注入 `requestAnimationFrame` / `cancelAnimationFrame` / `matchMedia` / `IntersectionObserver`，`document` 监听器可记录与派发（`fireDoc('visibilitychange')`）。
+
+### 文档
+
+- 根 `README.md`、包 `README.md` 同步测试数 71→74（dock 23→26）、兼容范围与验证口径、动效画布共享调度说明；`CHANGELOG.md` 新增本节。
+
 ## [0.5.0] - 2026-12-27
 
 ### 新增
