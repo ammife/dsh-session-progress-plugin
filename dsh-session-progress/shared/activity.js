@@ -15,6 +15,8 @@
  * 本模块只读取 DSH 自己写下的会话事件（消息、工具调用、待办、轮次边界），不依赖任何外部任务系统。
  */
 
+import { buildDiagnosis } from './diagnosis.js';
+
 const SHELL_TOOLS = new Set([
   'ops_bash', 'pwsh', 'bash', 'shell', 'powershell', 'cmd', 'run_command', 'exec', 'terminal_send', 'terminal', 'terminal_open',
 ]);
@@ -577,6 +579,8 @@ export function withTiming(summary, now = Date.now()) {
 export const STATE_LABELS = {
   running: '进行中',
   paused: '待继续',
+  stopped: '已暂停',
+  terminated: '已终止',
   ended: '本轮结束',
   delivered: '本轮已交付',
   failed: '本轮失败',
@@ -714,28 +718,51 @@ export function resolveSessionTitle(candidates) {
 
 /**
  * 把 turn/end 的 reason（真实宿主是对象 {kind, error?, reason?}，旧测试里也有字符串）归一成终态种类。
- * 返回 { kind: 'completed' | 'error' | 'interrupted' | 'truncated' | 'other', error }。
+ * 返回 { kind: 'completed' | 'error' | 'interrupted' | 'truncated' | 'other', error, failure, abortCause }。
+ * failure 保留 LlmFailure 的 code/status/requestId/providerRetryAfterMs（供错误诊断归类）；
+ * abortCause 保留 aborted 的 reason.kind/reason（区分用户暂停 / 用户终止 / 宿主重启 / 上级中止）。
  */
 export function normalizeTurnEnd(reason) {
-  if (reason == null) return { kind: 'completed', error: '' };
+  const plain = { failure: null, abortCause: null };
+  if (reason == null) return { kind: 'completed', error: '', ...plain };
   if (typeof reason === 'string') {
     const v = reason.trim().toLowerCase();
-    if (!v || v === 'completed' || v === 'complete' || v === 'done') return { kind: 'completed', error: '' };
-    if (v === 'error' || v === 'failed') return { kind: 'error', error: '' };
-    if (v === 'max-tokens' || v === 'max_tokens' || v === 'truncated') return { kind: 'truncated', error: '' };
-    if (v === 'aborted' || v === 'interrupted' || v === 'cancelled' || v === 'canceled') return { kind: 'interrupted', error: '' };
-    return { kind: 'other', error: clip(v, 60) };
+    if (!v || v === 'completed' || v === 'complete' || v === 'done') return { kind: 'completed', error: '', ...plain };
+    if (v === 'error' || v === 'failed') return { kind: 'error', error: '', ...plain };
+    if (v === 'max-tokens' || v === 'max_tokens' || v === 'truncated') return { kind: 'truncated', error: '', ...plain };
+    if (v === 'aborted' || v === 'interrupted' || v === 'cancelled' || v === 'canceled') return { kind: 'interrupted', error: '', ...plain };
+    return { kind: 'other', error: clip(v, 60), ...plain };
   }
-  if (typeof reason !== 'object') return { kind: 'completed', error: '' };
+  if (typeof reason !== 'object') return { kind: 'completed', error: '', ...plain };
   const kind = String(reason.kind || 'completed').toLowerCase();
-  if (kind === 'completed') return { kind: 'completed', error: '' };
+  if (kind === 'completed') return { kind: 'completed', error: '', ...plain };
   if (kind === 'error') {
     const e = reason.error && typeof reason.error === 'object' ? reason.error : {};
-    return { kind: 'error', error: clip(e.message || e.code || reason.message || reason.detail || '未知错误', 200) };
+    const rawStatus = e.status != null ? Number(e.status) : (reason.status != null ? Number(reason.status) : NaN);
+    const rawRetry = e.providerRetryAfterMs != null ? Number(e.providerRetryAfterMs) : NaN;
+    const failure = {
+      code: clip(String(e.code || reason.code || ''), 60),
+      message: clip(String(e.message || reason.message || reason.detail || ''), 300),
+      status: Number.isFinite(rawStatus) ? rawStatus : null,
+      requestId: clip(String(e.requestId || reason.requestId || ''), 120),
+      providerRetryAfterMs: Number.isFinite(rawRetry) ? Math.max(0, rawRetry) : null,
+    };
+    return { kind: 'error', error: clip(e.message || e.code || reason.message || reason.detail || '未知错误', 200), failure, abortCause: null };
   }
-  if (kind === 'max-tokens' || kind === 'max_tokens' || kind === 'truncated') return { kind: 'truncated', error: '' };
-  if (kind === 'aborted' || kind === 'interrupted' || kind === 'cancelled' || kind === 'canceled') return { kind: 'interrupted', error: '' };
-  return { kind: 'other', error: clip(kind, 60) };
+  if (kind === 'max-tokens' || kind === 'max_tokens' || kind === 'truncated') return { kind: 'truncated', error: '', ...plain };
+  if (kind === 'aborted' || kind === 'interrupted' || kind === 'cancelled' || kind === 'canceled') {
+    let abortCause = null;
+    const c = reason.reason;
+    if (c && typeof c === 'object') {
+      abortCause = { kind: clip(String(c.kind || ''), 40), reason: clip(String(c.reason || ''), 160) };
+    } else if (typeof c === 'string' && c.trim()) {
+      abortCause = { kind: clip(c.trim().toLowerCase(), 40), reason: '' };
+    } else if (kind === 'interrupted') {
+      abortCause = { kind: 'interrupted', reason: '' };
+    }
+    return { kind: 'interrupted', error: '', failure: null, abortCause };
+  }
+  return { kind: 'other', error: clip(kind, 60), ...plain };
 }
 
 /**
@@ -846,6 +873,8 @@ export function summarizeActivity(events, options = {}) {
   let turnEndAt = 0;
   let endKind = null;
   let endError = '';
+  let endFailure = null;
+  let endAbort = null;
   let turnSteps = 0;
   let turnToolCalls = 0;
   let todos = [];
@@ -891,6 +920,8 @@ export function summarizeActivity(events, options = {}) {
       turnEndAt = 0;
       endKind = null;
       endError = '';
+      endFailure = null;
+      endAbort = null;
       turnSteps = 0;
       turnToolCalls = 0;
       todos = [];
@@ -925,6 +956,8 @@ export function summarizeActivity(events, options = {}) {
       turnEndAt = t;
       endKind = parsed.kind;
       endError = parsed.error;
+      endFailure = parsed.failure || null;
+      endAbort = parsed.abortCause || null;
     } else if (type === 'step/start') {
       steps += 1;
       if (activeTurn) turnSteps += 1;
@@ -1049,7 +1082,12 @@ export function summarizeActivity(events, options = {}) {
       else state = turnDeliverables > 0 || flags.hasRelease ? 'delivered' : 'ended';
     } else if (endKind === 'error') state = 'failed';
     else if (endKind === 'truncated') state = 'truncated';
-    else if (endKind === 'interrupted') state = 'interrupted';
+    else if (endKind === 'interrupted') {
+      const abortKind = endAbort && endAbort.kind ? String(endAbort.kind).toLowerCase() : '';
+      if (abortKind === 'user') state = 'stopped';
+      else if (abortKind === 'hook' && /dsh-session-progress:terminate/.test(String(endAbort.reason || ''))) state = 'terminated';
+      else state = 'interrupted';
+    }
     else state = 'ended';
 
     const stagePct = (LIVE_MILESTONES.find((m) => m.key === phase) || { base: 0 }).base;
@@ -1070,20 +1108,25 @@ export function summarizeActivity(events, options = {}) {
       percent = todoRatio != null ? todoRatio : 0;
       progressBasis = todoRatio != null ? 'todo' : 'stage';
     } else {
-      // failed / interrupted / truncated：停在本轮最后可确认的进度，不冒充完成。
+      // failed / interrupted / stopped / terminated / truncated：停在本轮最后可确认的进度，不冒充完成。
       if (todoRatio != null) { percent = Math.min(99, todoRatio); progressBasis = 'todo'; }
       else { percent = Math.min(99, stagePct); progressBasis = 'stage'; }
     }
   }
 
   const todoStale = false;
-  if (!todoNow && (state === 'paused' || state === 'interrupted' || state === 'failed' || state === 'truncated')) {
+  if (!todoNow && (state === 'paused' || state === 'interrupted' || state === 'stopped' || state === 'terminated' || state === 'failed' || state === 'truncated')) {
     todoNow = (todos.find((x) => x.status !== 'completed') || {}).content || '';
   }
 
   let phaseLabel = PHASE_LABELS[phase] || phase;
   if (state === 'ended') phaseLabel = '已完成';
   if (state === 'paused') phaseLabel = '待继续';
+  if (state === 'stopped') phaseLabel = '已暂停';
+  if (state === 'terminated') phaseLabel = '已终止';
+
+  // 本轮错误诊断：把 turn/end.reason 翻译成「原因 + 结论 + 可否重试/继续」。正常结束为 null。
+  const diagnosis = buildDiagnosis({ kind: endKind, failure: endFailure, abortCause: endAbort, at: turnEndAt || null });
 
   // 最近 N 个已完成轮次的平均用时（只作 ETA 参考，不参与进度百分比）。
   const recentSample = completedDurations.slice(-ETA_HISTORY_SAMPLES);
@@ -1212,6 +1255,8 @@ export function summarizeActivity(events, options = {}) {
     endKind: endKind || null,
     lastTurnEnd: endKind || null,
     endError: endError || '',
+    endCode: diagnosis ? diagnosis.code : '',
+    diagnosis,
     todos,
     todoTotal,
     todoDone,
@@ -1233,4 +1278,3 @@ export function summarizeActivity(events, options = {}) {
   try { base.complexity = assessSummaryComplexity(base, { text: lastUserText }); } catch { base.complexity = null; }
   return withTiming(base, nowArg);
 }
-

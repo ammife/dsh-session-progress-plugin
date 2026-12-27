@@ -2,6 +2,22 @@
 
 本项目的所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.4.0] - 2026-12-27
+
+### 新增
+
+- **错误诊断**：新增纯函数诊断层 `shared/diagnosis.js`，保留宿主 `turn/end` 的结构化错误码、HTTP 状态、请求 ID、重试等待与中止原因，映射为「类别 + 原因 + 结论 + 结论徽标（可重试 / 需先处理 / 可继续）+ 建议动作」；`/live` 增加 `diagnosis`，`/turn` 与控制响应同步返回。
+- **会话控制**：新增 `control.js`，在进度条操作区提供「暂停」「终止」「继续」按钮；`POST /plugins/dsh-session-progress/control` 经宿主公开服务（`sessionController`、`goals`、`subagents`、`sessionAutoResume`）执行暂停、终止与继续，并带同会话互斥、同动作结果复用、能力判定（`control`）与错误映射（400/403/404/405/409/413）。
+- **重启后一键继续**：非活会话或宿主已空闲但事件仍停在 `running` 时按「已中断 / `HOST_RESTARTED`」呈现；点击「继续」由宿主按需恢复会话并投递续做，无需在输入框发命令。用户暂停 / 终止分别呈现为 `stopped` / `terminated`。
+- **轮末提示条升级**：展示错误码、原因、结论与「继续 / 重试并继续」按钮；失败提示与按钮旁给出可见错误，6 秒后自动清除。
+- **测试**：新增 `tests/control.test.mjs`（16 项），`tests/dock.test.mjs` 增至 19 项，共 67 项；`tests/live.test.mjs` 覆盖 `/control` 路由注册。
+
+### 变更
+
+- `GET /live`、`GET /turn`、`GET /stream` 响应新增 `control` 字段；SSE 指纹纳入控制能力变化。
+- `shared/activity.js` 的 `normalizeTurnEnd` 保留错误码与中止原因，新增 `stopped`、`terminated` 状态与 `diagnosis`；进度条根节点增加 `data-state`。
+- `package.json` 版本升至 0.4.0，新增导出 `./control.js`、`./shared/diagnosis.js`，`files` 纳入 `control.js`。
+
 ## [0.3.0] - 2026-12-26
 
 ### 变更

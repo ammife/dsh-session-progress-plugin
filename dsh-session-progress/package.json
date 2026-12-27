@@ -1,10 +1,10 @@
 {
   "name": "dsh-session-progress-plugin",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": false,
   "license": "SEE LICENSE IN LICENSE",
   "author": "ammife",
-  "description": "DSH 会话进度插件（非官方社区会话插件）：只读真实会话事件，在对话页显示本轮进度条、阶段、预计完成时刻、本轮遥测、健康信号、子智能体进度与轮末小结，并支持可逆接管原生任务清单。",
+  "description": "DSH 会话进度插件（非官方社区会话插件）：只读真实会话事件，在对话页显示本轮进度条、阶段、预计完成时刻、本轮遥测、健康信号、子智能体进度与轮末小结；支持会话暂停/终止/继续（含重启后继续）与错误原因诊断，并可逆接管原生任务清单。",
   "homepage": "https://github.com/ammife/dsh-session-progress-plugin#readme",
   "bugs": {
     "url": "https://github.com/ammife/dsh-session-progress-plugin/issues"
@@ -22,7 +22,10 @@
     "plugin",
     "progress",
     "eta",
-    "subagent"
+    "subagent",
+    "pause",
+    "resume",
+    "diagnosis"
   ],
   "type": "module",
   "main": "index.js",
@@ -30,11 +33,14 @@
     ".": "./index.js",
     "./shared/activity.js": "./shared/activity.js",
     "./client": "./client.js",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./control.js": "./control.js",
+    "./shared/diagnosis.js": "./shared/diagnosis.js"
   },
   "files": [
     "index.js",
     "client.js",
+    "control.js",
     "shared",
     "icon.svg",
     "cordis.patch.yml",
@@ -42,7 +48,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test tests/activity.test.mjs tests/live.test.mjs tests/dock.test.mjs"
+    "test": "node --test tests/activity.test.mjs tests/live.test.mjs tests/dock.test.mjs tests/control.test.mjs"
   },
   "dsh": {
     "bundle": {

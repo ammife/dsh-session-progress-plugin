@@ -3,7 +3,7 @@
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A522.15-339933.svg)](https://nodejs.org/)
 
-> 一个只看真实会话事件的**非官方社区会话插件**：在 DSH 对话输入框上方显示实时进度条，并在每轮末尾给出小结。
+> 一个只看真实会话事件的**非官方社区会话插件**：在 DSH 对话输入框上方显示实时进度条，在每轮末尾给出小结；出错时给出原因与结论，并可直接暂停 / 终止 / 继续本轮（宿主或客户端重启后也能一键继续）。
 
 > [!IMPORTANT]
 > **非官方会话插件声明**：本插件为社区维护的第三方源码可见（source-available）社区项目（Unofficial Community Session Plugin），**非 DeepSeek / DeepSeek Harness 官方产品**，未获官方认可、合作或背书。包名 `dsh-session-progress-plugin`，以 MITNC-1.0（MIT + NO CLAUDE License）授权；使用问题请向本仓库反馈，不要向 DSH 官方提交。
@@ -19,19 +19,22 @@
 | 子智能体各自进度 | **子智能体逐个进度**：每个成员一张卡片，显示名称、阶段/状态、百分比与剩余用时，并计入父会话 ETA |
 | 这一轮消耗与效率 | **本轮遥测**：token（输入/输出/缓存读/缓存写/上下文）、缓存命中率、工具调用与失败率、步骤数、代码改动量、轮次节奏 |
 | 有没有异常 | **健康度雷达**：按真实信号给出 0–100 分与提醒条（同一工具连续失败、失败率偏高、可能停滞、超出预计、上下文较重等） |
+| 本轮出错想知道原因与下一步 | **错误诊断**：保留宿主结构化错误码（如 `RATE_LIMIT`、`AUTH`、`CONTEXT_WINDOW_EXCEEDED`），给出「类别 + 原因 + 结论 + 能否重试」，轮末提示条与进度条同步展示 |
+| 想停下、丢弃队列、重启后接着做 | **会话控制**：进度条操作区直接点「暂停」「终止」「继续」；宿主或客户端重启、任务失败/截断后，无需在会话里再输入命令 |
 | 结束后想回看或转发 | **每轮结束提示条**（本轮结束 / 已交付 / 出错 / 已中断 / 输出截断，附用时、工具次数等）与**一键复制纯文本进展摘要** |
 | 界面不合口味或与原生面板重复 | 点标题/箭头**收成单行**；**可逆接管原生任务清单**；**5 套主题**与 **7 个显示开关**（ETA、复杂度、节点时间、子智能体、遥测、健康信号、接管任务清单） |
 
-**附带内容**：一个 Cordis Host 服务（`sessionProgress`）与 3 条本机只读路由（`/live`、`/turn`、`/stream`，SSE 失败自动回退轮询）、零依赖的事件解析与推算引擎、对话页客户端（进度条 + 轮末提示条）、插件图标、bundle 注册补丁、48 项单测与 CI 配置。
+**附带内容**：一个 Cordis Host 服务（`sessionProgress`）与 4 条本机路由（只读的 `/live`、`/turn`、`/stream`，SSE 失败自动回退轮询；控制用的 `POST /control`）、零依赖的事件解析与推算引擎、纯函数错误诊断层、会话控制层、对话页客户端（进度条 + 轮末提示条）、插件图标、bundle 注册补丁、67 项单测与 CI 配置。
 
-**它不是什么**：不是 DSH 官方插件；不注册模型工具、不注入提示词或用户消息、不改 agent-loop；不写会话、不建任务库；不发起外部网络请求、不上传数据；无第三方运行时依赖。进度、ETA 与健康分均为启发式展示，不代表交付承诺或质量结论。
+**它不是什么**：不是 DSH 官方插件；不注册模型工具、不改 agent-loop、不直接写会话日志；控制动作只通过宿主公开服务（`sessionController`、`goals`、`subagents`、`sessionAutoResume`）完成，「继续」在原生重试不可用时会向该会话投递一条带固定来源的续做消息；不建任务库、不发起外部网络请求、不上传数据；无第三方运行时依赖。进度、ETA 与健康分均为启发式展示，不代表交付承诺或质量结论。
 
 ## 是什么
 
 DSH 会话进度插件 `dsh-session-progress-plugin`，只做「真实会话实况」一件事：不建任务、不写看板、不做裁决、不导入其他任务数据。它读取的是 DSH 自己的会话日志 / 活会话事件流。
 
 - **进度按轮识别**：只看最后一次 `turn/start` 起的事件，上一轮的工具调用、计划、证据不累计。待办存在时按本轮待办完成度（已完成 1、进行中 0.5，封顶 99）；没有待办按本轮证据所处阶段给基数（10/20/40/64/80/90）；本轮正常结束或已交付记 100%。
-- **状态**：`running 进行中` / `ended 本轮结束` / `delivered 本轮已交付` / `failed 本轮失败` / `interrupted 已中断` / `truncated 本轮输出被截断` / `empty 暂无活动`。本轮有交付物（`deliverables/presented`）或识别到提交/发布动作时，正常结束记为已交付。
+- **状态**：`running 进行中` / `ended 本轮结束` / `delivered 本轮已交付` / `failed 本轮失败` / `interrupted 已中断` / `truncated 本轮输出被截断` / `stopped 已暂停`（用户点暂停/停止生成）/ `terminated 已终止`（用户点终止）/ `paused 待继续`（旧快照或正常结束但待办未完成）/ `empty 暂无活动`。本轮有交付物（`deliverables/presented`）或识别到提交/发布动作时，正常结束记为已交付。
+- **错误诊断 `live.diagnosis`**：把 `turn/end.reason` 翻译成 `{ kind, code, category, title, cause, conclusion, verdict, retryable, action, status, requestId, retryAfterMs, message, interruptReason, at }`；错误码覆盖 `dsh-llm` 的失败码表（限流、额度、认证、上下文超限、超时、网络、服务端、流中断、空响应、工具参数等），未知码回退为 `UNKNOWN` 并保留原始消息；中止按原因区分 `PAUSED_BY_USER` / `TERMINATED_BY_USER` / `HOST_RESTARTED` / `INTERRUPTED_BY_PARENT` / `INTERRUPTED_BY_HOOK` / `INTERRUPTED`。可重试错误（与宿主 `CONTINUABLE_FAILURES` 对齐）给出 `verdict:'可重试'` 与「重试并继续」。
 - **阶段命名遵循软件工程实际过程**：`需求分析（understanding）→ 方案设计（planning）→ 编码实现（coding）→ 测试验证（testing）→ 代码审查（reviewing）→ 发布交付（delivering）`。这些阶段只作为证据识别与百分比/粗估的依据，不代表正式闸门或质量结论。
 - **自适应进展线 `line.kind`**：
   - `plan`：本轮有 `todo/write` 或计划动作 → 待办逐项成为节点，带完成时刻或预计时刻；
@@ -45,19 +48,22 @@ DSH 会话进度插件 `dsh-session-progress-plugin`，只做「真实会话实�
 - **任务复杂度识别** `live.complexity = { key, label, multiplier, score, factors }`：`light 轻量 ×0.7` / `moderate 中等 ×1` / `complex 复杂 ×1.35` / `heavy 重型 ×1.75`；评分只使用本轮可观测信号（计划工程量、代码改动量、委派数量、需求措辞），`factors` 写明依据。复杂度不改变真实进度百分比，只用于阶段粗估兜底与提示。
 - **子智能体逐个进度**：`/live` 走 `liveWithAgents`——增量扫描会话日志头（`origin:"subagent"` + `parentSession`，`subagent/descriptor.label` 作角色名），只纳入本轮开始至结束/现在创建的直接子会话，汇总 `live.agents[]` 与 `live.agentTotal / agentActive`，并重算复杂度；运行中的子智能体剩余用时之和并入父会话 ETA，结束后只保留在列表中。索引按工作区增量、8 秒节流、只解压日志头前 48KB、每批并发 ≤ 8。
 - **主题与显示设置**：齿轮按钮在进度条卡片内部展开设置面板（非浮层）。5 套主题：`auto` 跟随 DSH（默认，只取宿主语义变量）/ `ink` 墨蓝 / `paper` 暖纸 / `forest` 松林 / `dusk` 暮霞，通过根节点 `data-pd-theme` 切换自有 CSS 变量。显示开关（`PREF_TOGGLES`）7 个：预计完成时刻 `showEta`、任务复杂度 `showComplexity`、节点时间 `showNodeTimes`、子智能体 `showAgents`、本轮遥测 `showTelemetry`、健康信号 `showHealth`、接管任务清单 `takeover`。偏好存 `localStorage` 的 `dsh-session-progress:prefs:v1`：`{ theme, showEta, showComplexity, showNodeTimes, showAgents, showTelemetry, showHealth, takeover, collapsed }`，默认 `auto`、各开关 `true`、`collapsed:false`；读取失败回退默认值。样式与 id 全部限定在自有 `pd-dock*` / `pd-turn-end*` 类名内。
-- **每轮结束提示条**（`conversation.chat.turnTail` 槽位）：对话流每轮末尾显示 本轮任务结束 / 已交付 / 出错 / 已中断 / 输出截断，带轮次号、用时、工具调用次数、待办完成度、产物数与错误摘要；数据来自 `/turn?sessionId=…&turn=N`，只算到该轮结束。
+- **每轮结束提示条**（`conversation.chat.turnTail` 槽位）：对话流每轮末尾显示 本轮任务结束 / 已交付 / 出错 / 已中断 / 输出截断，带轮次号、用时、工具调用次数、待办完成度、产物数与错误摘要；出错/中止时展示诊断（错误码、原因、结论、结论徽标），并在可继续时提供「继续 / 重试并继续」按钮；数据来自 `/turn?sessionId=…&turn=N`，只算到该轮结束。
 
 ## 结构
 
 | 文件 | 作用 |
 | --- | --- |
-| `index.js` | Host 入口：`ctx.provide('sessionProgress', api)`；`ctx.inject(['webServer'])` 注册 `/live`、`/turn`、`/stream`。读取活会话内存快照，否则解压磁盘 `~/.dsh/sessions/*/<id>/session.v4.jsonl.zstd` 并按 mtime+size 缓存。 |
+| `index.js` | Host 入口：`ctx.provide('sessionProgress', api)`；`ctx.inject(['webServer'])` 注册 `/live`、`/turn`、`/stream`、`POST /control`。读取活会话内存快照，否则解压磁盘 `~/.dsh/sessions/*/<id>/session.v4.jsonl.zstd` 并按 mtime+size 缓存；宿主控制面存在而会话已空闲时，把遗留的 `running` 视图按重启中断呈现。 |
+| `control.js` | 会话控制层：`createControl(ctx, hub)` 提供 `describe(sessionId, live, currentState)` 与 `handle(sessionId, action)`，实现暂停 / 终止 / 继续的收敛算法、同会话互斥锁、能力判定与错误映射。 |
+| `shared/diagnosis.js` | 纯函数错误诊断层：`buildDiagnosis`、`asRestartInterrupted`、`CONTINUABLE_FAILURE_CODES`、`TERMINATE_MARKER`。 |
 | `shared/activity.js` | 纯函数、零依赖：`summarizeActivity(events,{now})`、`deriveTiming`、`assessHealth`、`withTiming`、`assessSummaryComplexity`、`COMPLEXITY_LEVELS`、`eventsUpToTurn`、`normalizeTurnEnd`、`todoWorkloadWeight`、`measureCodeEdit`、`STAGE_TYPICAL_MS`、`TODO_ITEM_TYPICAL_MS`、`LINE_KINDS = { PLAN, ADHOC }`、`formatDurationMs`、`formatClockTime` 等。 |
-| `client.js` | Web 客户端：`window.__ModuleLoader__.load({ id:'dsh-session-progress-plugin', factory })`；注册 `conversation.input.dock`（进度条）与 `conversation.chat.turnTail`（轮末提示条）；样式内嵌在 `var CSS` 模板中。 |
+| `client.js` | Web 客户端：`window.__ModuleLoader__.load({ id:'dsh-session-progress-plugin', factory })`；注册 `conversation.input.dock`（进度条 + 暂停/终止/继续按钮 + 诊断块）与 `conversation.chat.turnTail`（轮末提示条 + 继续按钮）；样式内嵌在 `var CSS` 模板中。 |
 | `cordis.patch.yml` | Bundle 注册补丁（`id: dsh-session-progress`、`name: 'dsh-session-progress-plugin'`）。 |
 | `tests/activity.test.mjs` | 纯函数实况解析、状态机、待办加权/陈旧、自适应进展线、逐节点 ETA、复杂度、遥测与健康度测试。 |
-| `tests/live.test.mjs` | Host 服务 API 与 `/live`、`/turn`、`/stream` 路由测试。 |
-| `tests/dock.test.mjs` | 进度条渲染与自动显隐、收缩、长清单折叠、接管原生任务清单、主题设置、并发限制与轮末提示条测试（假 React 运行时）。 |
+| `tests/live.test.mjs` | Host 服务 API 与 `/live`、`/turn`、`/stream`、`/control` 路由注册测试。 |
+| `tests/dock.test.mjs` | 进度条渲染与自动显隐、收缩、长清单折叠、接管原生任务清单、主题设置、并发限制、轮末提示条，以及控制按钮、诊断块、控制失败提示测试（假 React 运行时）。 |
+| `tests/control.test.mjs` | 暂停/终止/继续、参数与权限校验、并发互斥、能力判定、重启中断呈现测试（假宿主服务）。 |
 
 ## 提供的服务 `sessionProgress`
 
@@ -72,9 +78,11 @@ DSH 会话进度插件 `dsh-session-progress-plugin`，只做「真实会话实�
 
 ## HTTP 接口
 
-- `GET /plugins/dsh-session-progress/live?sessionId=<id>` → `{ ok, sessionId, title, live }`；`live` 为 `liveWithAgents` 结果。缺 `sessionId` → 400；非 GET → 405。
-- `GET /plugins/dsh-session-progress/turn?sessionId=<id>&turn=<N>` → `{ ok, sessionId, turn, found, summary }`；`turn` 为正整数，找不到 → `found:false, summary:null`；参数非法 → 400；非 GET → 405。
-- `GET /plugins/dsh-session-progress/stream?sessionId=<id>` → `text/event-stream`：`retry: 3000`、`hello`，连接后立即推送一份 `live`，之后内容变化或每 10 秒心跳推送 `event: live`；断开时清理定时器。客户端优先使用 `EventSource`，不可用或失败时自动回退 `/live` 2 秒轮询（最多重试 3 次，页面隐藏断开、可见重连）。
+- `GET /plugins/dsh-session-progress/live?sessionId=<id>` → `{ ok, sessionId, title, live, control }`；`live` 为 `liveWithAgents` 结果（含 `diagnosis`），`control` 为能力判定 `{ available, canPause, canTerminate, canContinue, pendingHuman, ... }`。缺 `sessionId` → 400；非 GET → 405。
+- `GET /plugins/dsh-session-progress/turn?sessionId=<id>&turn=<N>` → `{ ok, sessionId, turn, found, summary, control }`；`turn` 为正整数，找不到 → `found:false, summary:null`；参数非法 → 400；非 GET → 405。
+- `GET /plugins/dsh-session-progress/stream?sessionId=<id>` → `text/event-stream`：`retry: 3000`、`hello`，连接后立即推送一份 `live`，之后内容变化或每 10 秒心跳推送 `event: live`；断开时清理定时器。`event: live` 的载荷同样包含 `control`。客户端优先使用 `EventSource`，不可用或失败时自动回退 `/live` 2 秒轮询（最多重试 3 次，页面隐藏断开、可见重连）。
+- `POST /plugins/dsh-session-progress/control`，请求体 `{ "sessionId": "<id>", "action": "pause" | "terminate" | "continue" }` → `{ ok, action, state, via, report }`；成功 200。仅接受本机会话所有者（`peer.principal.kind` 为空或 `owner`，否则 403 `forbidden`）；非 POST → 405；会话 ID 为空或动作非法 → 400 `bad-request`；请求体非 JSON → 400 `bad-json`；超过 4096 字节 → 413 `body-too-large`；子智能体会话 → 409 `subagent-session`；会话未运行/未找到 → 404 `session-not-running` 或 `session/not-found`；同会话已有其它控制动作在进行 → 409 `pending`（同动作复用同一结果）；暂停时队列里已有人工待发消息 → 409 `queue-not-empty`（提示等它发完或改用终止）；继续失败 → 409 `session/agent-busy` 等并带 `message`。
+- 控制路由与只读路由一样全部 `try/catch`，异常不返回伪造结果。
 - 所有处理函数外层 `try/catch`，异常记日志，不返回伪造进度。
 
 ## 安装
@@ -93,10 +101,10 @@ DSH 会话进度插件 `dsh-session-progress-plugin`，只做「真实会话实�
 ```bash
 cd dsh-session-progress
 npm test
-node --check client.js && node --check index.js && node --check shared/activity.js
+node --check client.js && node --check index.js && node --check control.js && node --check shared/activity.js && node --check shared/diagnosis.js
 ```
 
-全部使用 Node 内置测试运行器 + 假 React/假 HTTP 运行时，不需要真实浏览器或真实会话。当前共 **48 项**（activity 27、live 5、dock 16）。
+全部使用 Node 内置测试运行器 + 假 React/假 HTTP 运行时，不需要真实浏览器或真实会话。当前共 **67 项**（activity 27、live 5、dock 19、control 16）。
 
 ## 前沿能力（2026-12-26 升级）
 
@@ -107,7 +115,29 @@ node --check client.js && node --check index.js && node --check shared/activity.
 - **SSE 实时推送**：`/stream` 已如上所述；`/live` 轮询保留为兜底。
 - **复制进展摘要**：顶栏 `pd-dock-copy` 按钮一键复制纯文本进展摘要（标题、状态、百分比、ETA、进展线、遥测、健康提醒、子智能体），成功 1.6 秒内显示勾选态。
 - **显示偏好**：设置面板含主题皮肤与 7 个开关（见上），连同 `collapsed` 一起存于 `dsh-session-progress:prefs:v1`。
-- **测试**：`tests/` 共 48 项（activity 27 + live 5 + dock 16），全部通过。Host 路由共 3 条：`/live`、`/stream`、`/turn`。
+- **测试**：`tests/` 共 67 项（activity 27 + live 5 + dock 19 + control 16），全部通过。Host 路由共 4 条：`/live`、`/stream`、`/turn`、`/control`。
+
+## 会话控制与错误诊断（v0.4.0）
+
+### 三个动作的语义
+
+| 动作 | 做什么 | 不变量 |
+| --- | --- | --- |
+| **暂停** | 暂停 active 目标（阻止目标驱动自动开下一轮）→ 中断运行中的后代子智能体（先深后浅）→ 清掉非人工唤醒消息 → `agent.cancel({kind:'user'}, {keepInbox:true})` → 等空闲并复查（最多 6 轮 / 8 秒） | 收敛后保持 idle；人工已排队的消息保留；队列里已有人工待发消息时直接拒绝暂停并提示（避免一停就被下一条消息重新拉起） |
+| **终止** | 同上，但 `agent.cancel({kind:'hook', reason:'dsh-session-progress:terminate'}, {keepInbox:false})` 并清空队列 | 收敛后 idle、队列为空、目标暂停、子智能体已中断；日志与上下文完整保留，「继续」仍可用 |
+| **继续** | 按序判定：原生自动续跑候选会话代为 `decide resume` → 已在运行（幂等成功）→ 队列里已有人工待发消息（不重复投递）→ 暂停中的目标 `resume` 交给目标驱动 → `sessionController.prompt(content:[])` 原生重试（仅对宿主 `CONTINUABLE_FAILURES` 有效）→ 回落为一条固定文本的普通续做消息 | 一次点击恰好触发一次续做；同一断点两次尝试共用同一 `requestId`（由 `sha256(sessionId|anchor|continue)` 推导）；重复点击不重复投递 |
+
+### 重启后继续
+
+断点不落盘，完全从会话事件与宿主实时状态推导：非活会话或宿主已空闲但事件仍停在 `running` 时，`/live` 视图按「已中断 / `HOST_RESTARTED`」呈现并给出「继续」；点按钮时由 `sessionController.resolveAgent(sessionId)` 按需恢复会话再投递，不需要在输入框发任何命令。用户暂停/终止则分别从 `turn/end` 的 `aborted` 原因推导为 `stopped` / `terminated`。
+
+### 稳定性与边界
+
+- 每个会话同一时刻只允许一个控制操作：同动作并发复用同一个 Promise 的结果，异动作返回 409 `pending`；控制成功后客户端立即强制刷新一次 `/live`，失败在按钮旁给出可见错误并在 6 秒后自动清除。
+- 子智能体会话由上级管理，进度条上不提供控制（服务端返回 409 `subagent-session`）。
+- 控制请求体上限 4096 字节、仅接受本机会话所有者；`GET /control` → 405。
+- 宿主服务缺失时逐项降级并记入 `report.degraded` / `report.errors`，不伪造成功。
+- 详细论证见仓库根目录的 `UPGRADE-PLAN-v0.4.md` 与 `UPGRADE-PLAN-v0.4-STABILITY.md`。
 
 ## 许可证
 

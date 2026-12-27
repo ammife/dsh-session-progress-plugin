@@ -39,6 +39,8 @@ window.__ModuleLoader__.load({
     function liveTone(state) {
       if (state === 'running') return 'accent'
       if (state === 'delivered' || state === 'done' || state === 'ended' || state === 'idle') return 'ok'
+      if (state === 'stopped') return 'warn'
+      if (state === 'terminated') return 'muted'
       if (state === 'failed' || state === 'interrupted' || state === 'truncated' || state === 'paused') return 'err'
       return 'muted'
     }
@@ -46,6 +48,8 @@ window.__ModuleLoader__.load({
     function liveGlyph(state) {
       if (state === 'running') return '↻'
       if (state === 'delivered' || state === 'done' || state === 'ended' || state === 'idle') return '✓'
+      if (state === 'stopped') return 'Ⅱ'
+      if (state === 'terminated') return '■'
       if (state === 'failed' || state === 'interrupted' || state === 'paused') return '!'
       if (state === 'truncated') return '…'
       return '·'
@@ -66,6 +70,49 @@ window.__ModuleLoader__.load({
 
     function liveOk(state) {
       return state === 'delivered' || state === 'done' || state === 'ended' || state === 'idle'
+    }
+
+    // 诊断块 / 轮末提示条的配色：暂停是「等待」用琥珀，终止/宿主重启是「可继续的中性态」用灰，失败与异常中断用红。
+    function diagTone(state, diag) {
+      if (state === 'stopped') return 'warn'
+      if (state === 'terminated') return 'mute'
+      if (diag && diag.kind === 'interrupted') {
+        if (diag.code === 'PAUSED_BY_USER') return 'warn'
+        if (diag.code === 'TERMINATED_BY_USER' || diag.code === 'HOST_RESTARTED') return 'mute'
+      }
+      return 'err'
+    }
+
+    function diagVerdictClass(diag) {
+      if (diag && diag.retryable) return 'is-retry'
+      if (diag && diag.verdict === '需先处理') return 'is-fix'
+      return 'is-ok'
+    }
+
+    function diagOf(live) {
+      return live && typeof live.diagnosis === 'object' && live.diagnosis ? live.diagnosis : null
+    }
+
+    // 统一的控制请求：POST /control { sessionId, action }；返回 Promise<{ ok, status, data, networkError }>，从不 reject。
+    function postControl(sid, action) {
+      return fetch(apiUrl('/control'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ sessionId: sid, action: action })
+      }).then(function (res) {
+        return res.json().catch(function () { return null }).then(function (d) {
+          return { ok: !!(d && d.ok), status: res.status, data: d, networkError: false }
+        })
+      }, function () {
+        return { ok: false, status: 0, data: null, networkError: true }
+      })
+    }
+
+    function controlErrorText(r) {
+      if (r && r.networkError) return '网络错误：控制请求未送达'
+      if (r && r.data && (r.data.message || r.data.code)) return String(r.data.message || r.data.code)
+      return '控制请求失败（HTTP ' + (r ? r.status : 0) + '）'
     }
 
     function liveNormalize(state) {
@@ -157,13 +204,25 @@ window.__ModuleLoader__.load({
    ========================================================================== */
 
 /* ---------- 对话流里的「本轮结束」提示条（turnTail）：一条安静的收尾注脚 ---------- */
-.pd-turn-end{--pd-ok:var(--dsw-alias-state-success-primary,#16a34a);--pd-err:var(--dsw-alias-state-error-primary,#dc2626);--pd-text:var(--dsw-alias-label-primary,#111827);--pd-text-2:var(--dsw-alias-label-secondary,#4b5563);--pd-text-3:var(--dsw-alias-label-tertiary,#6b7280);--pd-line:var(--dsw-alias-border-l2,rgba(120,120,120,.18));display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin:14px 0 4px;padding:8px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--pd-ok) 24%,transparent);background:color-mix(in srgb,var(--pd-ok) 5%,transparent);font-size:11.5px;line-height:1.5;color:var(--pd-text-2)}
+.pd-turn-end{--pd-ok:var(--dsw-alias-state-success-primary,#16a34a);--pd-err:var(--dsw-alias-state-error-primary,#dc2626);--pd-warn:var(--dsw-alias-state-warn-primary,#f59e0b);--pd-text:var(--dsw-alias-label-primary,#111827);--pd-text-2:var(--dsw-alias-label-secondary,#4b5563);--pd-text-3:var(--dsw-alias-label-tertiary,#6b7280);--pd-line:var(--dsw-alias-border-l2,rgba(120,120,120,.18));display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin:14px 0 4px;padding:8px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--pd-ok) 24%,transparent);background:color-mix(in srgb,var(--pd-ok) 5%,transparent);font-size:11.5px;line-height:1.5;color:var(--pd-text-2)}
 .pd-turn-end-bad{border-color:color-mix(in srgb,var(--pd-err) 30%,transparent);background:color-mix(in srgb,var(--pd-err) 6%,transparent)}
+.pd-turn-end-hold{border-color:color-mix(in srgb,var(--pd-warn) 36%,transparent);background:color-mix(in srgb,var(--pd-warn) 7%,transparent)}
+.pd-turn-end-mute{border-color:var(--pd-line);background:transparent}
 .pd-turn-end-glyph{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:50%;flex:none;font-size:10px;font-weight:700;color:#fff;background:var(--pd-ok)}
 .pd-turn-end-bad .pd-turn-end-glyph{background:var(--pd-err)}
+.pd-turn-end-hold .pd-turn-end-glyph{background:var(--pd-warn)}
+.pd-turn-end-mute .pd-turn-end-glyph{background:var(--pd-text-3)}
 .pd-turn-end-title{font-weight:600;letter-spacing:.01em;color:var(--pd-text)}
 .pd-turn-end-sep{color:var(--pd-text-3);font-variant-numeric:tabular-nums}
 .pd-turn-end-hint{margin-left:auto;color:var(--pd-text-3);font-size:11px}
+.pd-turn-end-code{flex:none;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10px;font-weight:700;letter-spacing:.02em;padding:1px 6px;border-radius:5px;background:color-mix(in srgb,var(--pd-err) 13%,transparent);color:var(--pd-err);white-space:nowrap}
+.pd-turn-end-hold .pd-turn-end-code{background:color-mix(in srgb,var(--pd-warn) 16%,transparent);color:var(--pd-warn)}
+.pd-turn-end-mute .pd-turn-end-code{background:color-mix(in srgb,var(--pd-text-3) 16%,transparent);color:var(--pd-text-2)}
+.pd-turn-end-concl{flex:1 1 100%;min-width:0;font-size:11px;line-height:1.55;color:var(--pd-text-2);overflow-wrap:anywhere}
+.pd-turn-end-btn{flex:none;display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:7px;border:1px solid color-mix(in srgb,var(--pd-text-2) 46%,transparent);background:transparent;color:var(--pd-text);font:inherit;font-size:11px;font-weight:600;line-height:1;cursor:pointer;white-space:nowrap;transition:background .2s ease,border-color .2s ease}
+.pd-turn-end-btn:hover{background:color-mix(in srgb,var(--pd-ok) 10%,transparent);border-color:color-mix(in srgb,var(--pd-ok) 52%,transparent)}
+.pd-turn-end-btn:disabled{opacity:.55;cursor:default}
+.pd-turn-end-err{flex:1 1 100%;min-width:0;font-size:10.5px;line-height:1.5;color:var(--pd-err);overflow-wrap:anywhere}
 
 /* ---------- 对话页输入区上方的进度条（conversation.input.dock） ---------- */
 .pd-dock{
@@ -371,6 +430,39 @@ window.__ModuleLoader__.load({
 .pd-dock-agent-fill{display:block;height:100%;min-width:4px;border-radius:999px;background:linear-gradient(90deg,color-mix(in srgb,var(--pd-accent) 72%,transparent),var(--pd-accent));transition:width .5s cubic-bezier(.22,1,.36,1)}
 .pd-dock-agent.is-idle .pd-dock-agent-fill{background:linear-gradient(90deg,color-mix(in srgb,var(--pd-ok) 60%,transparent),var(--pd-ok))}
 
+/* ---------- 会话控制（暂停 / 终止 / 继续）与错误诊断 ---------- */
+.pd-dock.is-warn{--pd-pulse:var(--pd-warn)}
+.pd-dock-glyph.is-warn{background:var(--pd-warn)}
+.pd-dock-state.is-warn{color:var(--pd-warn)}
+.pd-dock.is-warn .pd-dock-fill{background:linear-gradient(90deg,color-mix(in srgb,var(--pd-warn) 76%,transparent),var(--pd-warn))}
+.pd-dock.is-warn .pd-dock-stage.is-current .pd-dock-stage-dot{background:var(--pd-warn)}
+.pd-dock.is-warn .pd-dock-stages[data-line-kind="plan"] .pd-dock-stage.is-current{background:color-mix(in srgb,var(--pd-warn) 9%,transparent);box-shadow:inset 2px 0 0 var(--pd-warn)}
+.pd-dock.is-warn .pd-dock-stages[data-line-kind="plan"] .pd-dock-stage.is-current .pd-dock-stage-dot{background:var(--pd-warn)}
+.pd-dock-ctl{flex:none;display:inline-flex;align-items:center;gap:4px}
+.pd-dock-ctl-btn{display:inline-flex;align-items:center;justify-content:center;height:24px;padding:0 9px;border-radius:7px;border:1px solid color-mix(in srgb,var(--pd-line) 88%,transparent);background:transparent;color:var(--pd-text-2);font:inherit;font-size:11px;font-weight:600;line-height:1;cursor:pointer;white-space:nowrap;transition:color .2s ease,background .2s ease,border-color .2s ease}
+.pd-dock-ctl-btn:hover{color:var(--pd-text);background:var(--pd-soft-strong)}
+.pd-dock-ctl-btn:disabled{opacity:.5;cursor:default}
+.pd-dock-ctl-btn.is-pause{color:var(--pd-warn);border-color:color-mix(in srgb,var(--pd-warn) 44%,transparent)}
+.pd-dock-ctl-btn.is-pause:hover:not(:disabled){background:color-mix(in srgb,var(--pd-warn) 11%,transparent)}
+.pd-dock-ctl-btn.is-term{color:var(--pd-err);border-color:color-mix(in srgb,var(--pd-err) 44%,transparent)}
+.pd-dock-ctl-btn.is-term:hover:not(:disabled){background:color-mix(in srgb,var(--pd-err) 10%,transparent)}
+.pd-dock-ctl-btn.is-cont{color:var(--pd-accent);border-color:color-mix(in srgb,var(--pd-accent) 48%,transparent);background:color-mix(in srgb,var(--pd-accent) 10%,transparent)}
+.pd-dock-ctl-btn.is-cont:hover:not(:disabled){background:color-mix(in srgb,var(--pd-accent) 16%,transparent)}
+.pd-dock-ctl-err{flex:none;max-width:240px;font-size:10.5px;line-height:1.4;color:var(--pd-err);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pd-dock-diag{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:9px;padding:7px 9px;border-radius:8px;border:1px solid color-mix(in srgb,var(--pd-err) 34%,transparent);background:color-mix(in srgb,var(--pd-err) 7%,transparent);font-size:11px;line-height:1.5;color:var(--pd-text-2);min-width:0}
+.pd-dock-diag.is-warn{border-color:color-mix(in srgb,var(--pd-warn) 38%,transparent);background:color-mix(in srgb,var(--pd-warn) 8%,transparent)}
+.pd-dock-diag.is-mute{border-color:color-mix(in srgb,var(--pd-line) 82%,transparent);background:var(--pd-soft)}
+.pd-dock-diag-code{flex:none;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10px;font-weight:700;letter-spacing:.02em;padding:1px 6px;border-radius:5px;background:color-mix(in srgb,var(--pd-err) 14%,transparent);color:var(--pd-err);white-space:nowrap}
+.pd-dock-diag.is-warn .pd-dock-diag-code{background:color-mix(in srgb,var(--pd-warn) 16%,transparent);color:var(--pd-warn)}
+.pd-dock-diag.is-mute .pd-dock-diag-code{background:var(--pd-soft-strong);color:var(--pd-text-2)}
+.pd-dock-diag-title{font-weight:650;color:var(--pd-text);white-space:nowrap}
+.pd-dock-diag-verdict{flex:none;margin-left:auto;font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px;border:1px solid currentColor;white-space:nowrap}
+.pd-dock-diag-verdict.is-retry{color:var(--pd-warn)}
+.pd-dock-diag-verdict.is-fix{color:var(--pd-err)}
+.pd-dock-diag-verdict.is-ok{color:var(--pd-ok)}
+.pd-dock-diag-line{flex:1 1 100%;min-width:0;overflow-wrap:anywhere}
+.pd-dock-diag-key{font-weight:600;color:var(--pd-text-3);margin-right:4px}
+
 html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !important}`
     // -----------------------------------------------------------------------
     // 本轮结束提示条：挂在对话流每一轮的末尾（conversation.chat.turnTail）。
@@ -380,11 +472,20 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
       var sid = props && typeof props.sessionId === 'string' ? props.sessionId : ''
       var turnNo = props && props.turn && typeof props.turn.turn === 'number' ? props.turn.turn : null
       var sData = React.useState(null), data = sData[0], setData = sData[1]
+      var sBusy = React.useState(''), busy = sBusy[0], setBusy = sBusy[1]
+      var sErr = React.useState(''), ctlErr = sErr[0], setCtlErr = sErr[1]
+      var sReload = React.useState(0), reload = sReload[0], setReload = sReload[1]
+      var aliveRef = React.useRef(true)
       var key = sid + '|' + (turnNo == null ? '' : turnNo)
       var keyRef = React.useRef('')
       React.useEffect(function () {
+        aliveRef.current = true
+        return function () { aliveRef.current = false }
+      }, [])
+      React.useEffect(function () {
         if (!sid || turnNo == null) { setData(null); return undefined }
         var alive = true
+        if (keyRef.current !== key) { setCtlErr(''); setBusy('') }
         keyRef.current = key
         fetch(apiUrl('/turn?sessionId=' + encodeURIComponent(sid) + '&turn=' + encodeURIComponent(String(turnNo))), { credentials: 'same-origin', headers: { accept: 'application/json' } })
           .then(function (res) {
@@ -393,18 +494,22 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
           })
           .then(function (d) {
             if (!alive || keyRef.current !== key) return
-            if (d && d.ok === true && d.found && d.summary) setData({ key: key, summary: d.summary })
+            if (d && d.ok === true && d.found && d.summary) setData({ key: key, summary: d.summary, control: d.control && typeof d.control === 'object' ? d.control : null })
           })
           .catch(function () { /* 提示条拉不到不影响对话本身 */ })
         return function () { alive = false }
-      }, [key, sid, turnNo])
+      }, [key, sid, turnNo, reload])
       if (!data || data.key !== key) return null
       var live = data.summary
       if (!live || !live.state || live.state === 'empty') return null
       var st = liveNormalize(live.state)
       var bad = liveBad(st)
       if (st === 'running') return null
-      var titles = { delivered: '本轮已交付', done: '本轮已交付', ended: '本轮任务结束', idle: '本轮任务结束', failed: '本轮任务出错', interrupted: '本轮已中断', truncated: '本轮输出截断' }
+      var diag = diagOf(live)
+      var control = data.control
+      var canContinue = !!(control && control.canContinue)
+      var contLabel = diag && diag.retryable ? '重试并继续' : '继续'
+      var titles = { delivered: '本轮已交付', done: '本轮已交付', ended: '本轮任务结束', idle: '本轮任务结束', failed: '本轮任务出错', interrupted: '本轮已中断', truncated: '本轮输出截断', stopped: '本轮已暂停', terminated: '本轮已终止' }
       var parts = []
       var dur = liveDurationText(live.turnDurationMs)
       if (dur) parts.push('用时 ' + dur)
@@ -412,19 +517,49 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
       if (live.todoTotal) parts.push('待办 ' + (live.todoDone || 0) + '/' + live.todoTotal)
       if (live.turnDeliverables) parts.push('产物 ' + live.turnDeliverables + ' 个')
       if (live.endError) parts.push(live.endError)
-      var hint = st === 'delivered' || st === 'done' ? '本轮交付已完成' : (bad ? '需要处理：在该会话重试或发消息' : '接着回复即可开始下一轮')
-      return h('div', { className: cx('pd-turn-end', bad && 'pd-turn-end-bad'), role: 'status', 'data-turn': String(turnNo) },
+      var hint = st === 'delivered' || st === 'done' ? '本轮交付已完成'
+        : (diag && diag.retryable ? '可重试：点「重试并继续」，或直接发消息'
+          : st === 'stopped' ? '已暂停：点「继续」从断点接着做'
+            : st === 'terminated' ? '已终止：点「继续」可接着做'
+              : bad ? '需要处理：按结论处理后点「继续」，或直接发消息' : '接着回复即可开始下一轮')
+      function onContinue() {
+        if (!sid || busy) return
+        setBusy('continue')
+        setCtlErr('')
+        postControl(sid, 'continue').then(function (r) {
+          if (!aliveRef.current) return
+          setBusy('')
+          if (r.ok) { setReload(reload + 1); return }
+          setCtlErr(controlErrorText(r))
+        })
+      }
+      return h('div', { className: cx('pd-turn-end', bad && 'pd-turn-end-bad', st === 'stopped' && 'pd-turn-end-hold', st === 'terminated' && 'pd-turn-end-mute'), role: 'status', 'data-turn': String(turnNo), 'data-state': st || '' },
         h('span', { className: 'pd-turn-end-glyph' }, liveGlyph(st)),
         h('span', { className: 'pd-turn-end-title' }, titles[st] || '本轮任务结束'),
+        diag ? h('span', { className: 'pd-turn-end-code', 'data-diag-code': diag.code || '' }, diag.code || 'UNKNOWN') : null,
         h('span', null, '第 ' + (live.turnNo || turnNo) + ' 轮'),
         parts.map(function (p, i) { return h('span', { key: i, className: 'pd-turn-end-sep' }, '· ' + p) }),
-        h('span', { className: 'pd-turn-end-hint' }, hint)
+        diag ? h('span', { className: 'pd-turn-end-concl', 'data-diag-kind': diag.kind || '' },
+          h('span', { className: 'pd-dock-diag-key' }, '原因'),
+          (diag.cause || diag.title || '') + '；',
+          h('span', { className: 'pd-dock-diag-key' }, '结论'),
+          (diag.conclusion || '') + (diag.verdict ? '（' + diag.verdict + '）' : '')) : null,
+        h('span', { className: 'pd-turn-end-hint' }, hint),
+        canContinue ? h('button', {
+          type: 'button',
+          className: 'pd-turn-end-btn',
+          'data-control': 'continue',
+          disabled: !!busy,
+          title: '无需在会话里输入命令：插件通过宿主公开接口从断点继续这一轮（可重试错误走原生重试，其余续写）',
+          onClick: onContinue
+        }, busy === 'continue' ? '继续中…' : contLabel) : null,
+        ctlErr ? h('span', { className: 'pd-turn-end-err', role: 'alert' }, ctlErr) : null
       )
     }
 
     function dockStateText(live, state) {
       if (live && live.stateLabel) return live.stateLabel
-      var map = { running: '进行中', delivered: '本轮已交付', done: '本轮已交付', ended: '本轮结束', failed: '本轮失败', interrupted: '已中断', truncated: '输出截断', empty: '等待开始' }
+      var map = { running: '进行中', delivered: '本轮已交付', done: '本轮已交付', ended: '本轮结束', failed: '本轮失败', interrupted: '已中断', truncated: '输出截断', stopped: '已暂停', terminated: '已终止', empty: '等待开始' }
       return map[state] || (state ? state : '进行中')
     }
 
@@ -683,17 +818,25 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
       var sExpanded = React.useState(false), listExpanded = sExpanded[0], setListExpanded = sExpanded[1]
       var sCollapsed = React.useState(prefs.collapsed === true), collapsed = sCollapsed[0], setCollapsed = sCollapsed[1]
       var sCopied = React.useState(false), copied = sCopied[0], setCopied = sCopied[1]
+      var sControl = React.useState(null), control = sControl[0], setControl = sControl[1]
+      var sCtlBusy = React.useState(''), ctlBusy = sCtlBusy[0], setCtlBusy = sCtlBusy[1]
+      var sCtlErr = React.useState(''), ctlErr = sCtlErr[0], setCtlErr = sCtlErr[1]
+      var aliveRef = React.useRef(true)
+      var refreshRef = React.useRef(null)
+      var ctlErrTimer = React.useRef(null)
       var copyTimer = React.useRef(null)
 
       React.useEffect(function () {
         return function () {
           if (copyTimer.current) { clearTimeout(copyTimer.current); copyTimer.current = null }
+          if (ctlErrTimer.current) { clearTimeout(ctlErrTimer.current); ctlErrTimer.current = null }
         }
       }, [])
 
       React.useEffect(function () {
         if (!sid) { setData(null); return undefined }
         var alive = true
+        aliveRef.current = true
         var inFlight = false
         var stream = null
         var streamOk = false
@@ -703,25 +846,29 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
 
         function accept(d) {
           if (!alive) return
-          if (!d || d.ok !== true) { setData({ sid: sid, live: null, title: '' }); return }
+          if (!d || d.ok !== true) { setData({ sid: sid, live: null, title: '', control: null }); setControl(null); return }
           setData({
             sid: sid,
             live: d.live && typeof d.live === 'object' ? d.live : null,
-            title: typeof d.title === 'string' ? d.title : ''
+            title: typeof d.title === 'string' ? d.title : '',
+            control: d.control && typeof d.control === 'object' ? d.control : null
           })
+          setControl(d.control && typeof d.control === 'object' ? d.control : null)
         }
 
-        function readLive() {
+        function readLive(force) {
           return fetch(apiUrl('/live?sessionId=' + encodeURIComponent(sid)), { credentials: 'same-origin', headers: { accept: 'application/json' } })
             .then(function (res) {
               if (!res.ok) throw new Error('HTTP ' + res.status)
               return res.json()
             })
             .then(function (d) {
-              if (!alive || streamOk) return
+              if (!alive || (streamOk && !force)) return
               accept(d)
             })
         }
+        // 控制动作成功后立即拉一次最新实况，不等 SSE 下一个 tick；失败静默（SSE/轮询会兜底）。
+        refreshRef.current = function () { return readLive(true).catch(function () { /* ignore */ }) }
 
         function tick() {
           if (inFlight) return
@@ -782,6 +929,8 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
         document.addEventListener('visibilitychange', onVis)
         return function () {
           alive = false
+          aliveRef.current = false
+          refreshRef.current = null
           finished = true
           clearInterval(timer)
           closeStream()
@@ -844,6 +993,24 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
       for (var ci = 0; ci < stages.length; ci++) if (stages[ci].state === 'current') { curNode = stages[ci]; break }
       var timing = dockTiming(live, state)
       var running = state === 'running'
+      var diag = diagOf(live)
+      var ctl = control && typeof control === 'object' ? control : null
+      var showPause = running && !!(ctl && ctl.canPause)
+      var showTerm = running && !!(ctl && ctl.canTerminate)
+      var showContinue = !running && !!(ctl && ctl.canContinue)
+      var contLabel = diag && diag.retryable ? '重试并继续' : '继续'
+      var diagBox = diag ? h('div', {
+        className: cx('pd-dock-diag', 'is-' + diagTone(state, diag)),
+        role: 'status',
+        'data-diag-code': diag.code || '',
+        'data-diag-kind': diag.kind || ''
+      },
+        h('span', { className: 'pd-dock-diag-code' }, diag.code || 'UNKNOWN'),
+        h('span', { className: 'pd-dock-diag-title' }, diag.title || ''),
+        h('span', { className: cx('pd-dock-diag-verdict', diagVerdictClass(diag)) }, diag.verdict || ''),
+        h('span', { className: 'pd-dock-diag-line' }, h('span', { className: 'pd-dock-diag-key' }, '原因'), diag.cause || diag.message || ''),
+        h('span', { className: 'pd-dock-diag-line' }, h('span', { className: 'pd-dock-diag-key' }, '结论'), diag.conclusion || '')
+      ) : null
       var complexityChip = prefs.showComplexity !== false ? dockComplexity(live) : null
       var agentsInfo = prefs.showAgents !== false ? dockAgents(live) : null
       var etaPill = ''
@@ -917,6 +1084,27 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
           setCopied(true)
           if (copyTimer.current) clearTimeout(copyTimer.current)
           copyTimer.current = setTimeout(function () { copyTimer.current = null; setCopied(false) }, 1600)
+        })
+      }
+
+      // 会话控制：暂停 / 终止 / 继续。动作本身在 Host 侧经 DSH 公开服务完成；这里只发请求、展示忙碌与错误。
+      function showCtlError(msg) {
+        setCtlErr(msg)
+        if (ctlErrTimer.current) clearTimeout(ctlErrTimer.current)
+        ctlErrTimer.current = setTimeout(function () { ctlErrTimer.current = null; if (aliveRef.current) setCtlErr('') }, 6000)
+      }
+      function sendControl(action) {
+        if (!sid || ctlBusy) return
+        setCtlBusy(action)
+        setCtlErr('')
+        postControl(sid, action).then(function (r) {
+          if (!aliveRef.current) return
+          setCtlBusy('')
+          if (r.ok) {
+            if (typeof refreshRef.current === 'function') refreshRef.current()
+            return
+          }
+          showCtlError(controlErrorText(r))
         })
       }
 
@@ -1041,6 +1229,7 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
       return h('div', {
         className: cx('pd-dock', toneClass, state === 'running' && 'is-running', collapsed && 'is-collapsed'),
         'data-session': sid,
+        'data-state': state || '',
         'data-pd-theme': prefs.theme || 'auto',
         'data-collapsed': collapsed ? 'true' : 'false'
       },
@@ -1078,6 +1267,33 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
             !collapsed && agentsInfo ? h('span', { className: cx('pd-dock-agents', !agentsInfo.active && 'is-idle'), title: agentsInfo.title, 'data-agents': agentsInfo.total }, agentsInfo.text) : null,
             !collapsed && etaPill ? h('span', { className: 'pd-dock-eta', title: etaTitle, 'data-eta-clock': etaClock || undefined, 'data-eta-confidence': etaConfidence || undefined }, etaPill) : null,
             h('span', { className: 'pd-dock-actions' },
+            ctlErr ? h('span', { className: 'pd-dock-ctl-err', role: 'alert', title: ctlErr }, ctlErr) : null,
+            (showPause || showTerm || showContinue) ? h('span', { className: 'pd-dock-ctl', role: 'group', 'aria-label': '会话控制' },
+              showPause ? h('button', {
+                type: 'button',
+                className: 'pd-dock-ctl-btn is-pause',
+                'data-control': 'pause',
+                disabled: !!ctlBusy,
+                title: '暂停：停住本轮和运行中的子智能体，保留已排队的消息；之后点「继续」从断点接着做',
+                onClick: function () { sendControl('pause') }
+              }, ctlBusy === 'pause' ? '暂停中…' : '暂停') : null,
+              showTerm ? h('button', {
+                type: 'button',
+                className: 'pd-dock-ctl-btn is-term',
+                'data-control': 'terminate',
+                disabled: !!ctlBusy,
+                title: '终止：停止本轮和运行中的子智能体，并丢弃未发送的排队消息；之后点「继续」可重新开始',
+                onClick: function () { sendControl('terminate') }
+              }, ctlBusy === 'terminate' ? '终止中…' : '终止') : null,
+              showContinue ? h('button', {
+                type: 'button',
+                className: 'pd-dock-ctl-btn is-cont',
+                'data-control': 'continue',
+                disabled: !!ctlBusy,
+                title: '继续：无需在会话里输入命令，插件通过宿主公开接口从断点继续这一轮',
+                onClick: function () { sendControl('continue') }
+              }, ctlBusy === 'continue' ? (diag && diag.retryable ? '重试中…' : '继续中…') : contLabel) : null
+            ) : null,
             h('span', { className: 'pd-dock-pct' }, percent + '%'),
             h('button', {
               type: 'button',
@@ -1136,6 +1352,7 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
           'aria-valuenow': percent,
           'aria-valuetext': percent + '%'
         }, h('div', { className: 'pd-dock-fill', style: { width: percent + '%' } })),
+        diagBox,
         telemetryItems.length ? h('div', { className: 'pd-dock-telemetry', role: 'list', 'aria-label': '本轮遥测' }, telemetryItems) : null,
         signalsRow,
         agentsRow,

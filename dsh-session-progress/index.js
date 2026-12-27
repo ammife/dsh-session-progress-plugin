@@ -4,15 +4,18 @@
  * 完全独立的插件：只做「真实会话实况」一件事，不与任何其他插件耦合——
  *  1. 从真实会话事件流（活会话内存快照 / 磁盘 session.v4.jsonl.zstd）提炼本轮实况；
  *  2. 提供 Host 服务 sessionProgress（live / liveWithAgents / readEvents / warm / turnSummary / refreshChildIndex）；
- *  3. 注册 HTTP 桥（/plugins/dsh-session-progress/*）：/live、/stream（本轮实况）、/turn（第 N 轮结束摘要）。
+ *  3. 注册 HTTP 桥（/plugins/dsh-session-progress/*）：/live、/stream（本轮实况）、/turn（第 N 轮结束摘要）、
+ *     /control（暂停 / 终止 / 继续：走宿主公开服务，见 control.js）。
  *
- * 所有数据只来自 DSH 自己的会话事件；不写状态、不建立任务、不读取也不调用任何其他插件。
+ * 实况数据只来自 DSH 自己的会话事件；不写会话事件、不建立任务、不读取也不调用任何其他插件。
  */
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import * as zlib from 'node:zlib';
 import { assessSummaryComplexity, etaTextOf, summarizeActivity, eventsUpToTurn, withTiming } from './shared/activity.js';
+import { asRestartInterrupted } from './shared/diagnosis.js';
+import { createControl } from './control.js';
 
 export const name = 'dsh-session-progress';
 export const inject = [];
@@ -28,6 +31,9 @@ function streamFingerprint(payload) {
     l: live ? [
       live.state, live.percent, live.phase, live.turnNo, live.toolCalls, live.steps, live.lastActivityAt,
       live.endKind, live.endError, live.health ? live.health.level : '',
+      live.diagnosis ? [live.diagnosis.kind, live.diagnosis.code, live.diagnosis.retryable] : null,
+      live.stateLabel || '',
+      payload && payload.control ? [payload.control.canPause, payload.control.canTerminate, payload.control.canContinue, payload.control.pendingHuman, payload.control.busy] : null,
       live.telemetry && live.telemetry.tools ? [live.telemetry.tools.calls, live.telemetry.tools.errors] : null,
       live.telemetry && live.telemetry.tokens ? [live.telemetry.tokens.output, live.telemetry.tokens.input, live.telemetry.tokens.cacheRead] : null,
       live.line ? [live.line.kind, (live.line.nodes || []).map((n) => n.key + ':' + n.state).join(',')] : null,
@@ -54,6 +60,61 @@ function queryParam(req, key) {
     const u = new URL(req.url || '/', 'http://localhost');
     return u.searchParams.get(key) || '';
   } catch { return ''; }
+}
+
+function isOwnerPeer(peer) {
+  if (!peer || typeof peer !== 'object') return true;
+  const principal = peer.principal;
+  if (!principal || typeof principal !== 'object') return true;
+  if (principal.kind == null) return true;
+  return principal.kind === 'owner';
+}
+
+/** 读取 JSON 请求体（≤ limit 字节）；支持已解析的 req.body、字符串、异步迭代器与事件流四种形态。 */
+async function readJsonBody(req, limit) {
+  try {
+    if (typeof req.body === 'string') {
+      if (Buffer.byteLength(req.body, 'utf8') > limit) return { tooLarge: true };
+      try { return { value: JSON.parse(req.body) }; } catch { return { badJson: true }; }
+    }
+    if (req.body && typeof req.body === 'object') {
+      try { if (Buffer.byteLength(JSON.stringify(req.body), 'utf8') > limit) return { tooLarge: true }; } catch { /* ignore */ }
+      return { value: req.body };
+    }
+    let text = '';
+    if (req && typeof req[Symbol.asyncIterator] === 'function') {
+      let size = 0;
+      const chunks = [];
+      for await (const chunk of req) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+        size += buf.length;
+        if (size > limit) return { tooLarge: true };
+        chunks.push(buf);
+      }
+      text = Buffer.concat(chunks).toString('utf8');
+    } else if (req && typeof req.on === 'function') {
+      const raw = await new Promise((resolve) => {
+        let size = 0;
+        const chunks = [];
+        let done = false;
+        const finish = (v) => { if (done) return; done = true; resolve(v); };
+        req.on('data', (chunk) => {
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+          size += buf.length;
+          if (size > limit) { finish({ tooLarge: true }); return; }
+          chunks.push(buf);
+        });
+        req.on('end', () => finish({ text: Buffer.concat(chunks).toString('utf8') }));
+        req.on('error', () => finish({ text: '' }));
+      });
+      if (raw.tooLarge) return { tooLarge: true };
+      text = raw.text;
+    }
+    if (!text.trim()) return { badJson: true };
+    try { return { value: JSON.parse(text) }; } catch { return { badJson: true }; }
+  } catch {
+    return { badJson: true };
+  }
 }
 
 export function createHub(ctx) {
@@ -148,13 +209,29 @@ export function createHub(ctx) {
           ? (lastEv.length === events.length && lastEv[lastEv.length - 1] === events[events.length - 1])
           : false;
         if (last && last.live && sameTail && last.activity) return last.activity;
-        const activity = withTiming(summarizeActivity(events), Date.now());
+        let activity = summarizeActivity(events);
+        if (activity.state === 'running' && hasControlPlane()) {
+          const agents = getService(ctx, 'agents');
+          let agent = null;
+          try { agent = agents && typeof agents.get === 'function' ? agents.get(sid) : null; } catch { agent = null; }
+          if (!agent || agent.status !== 'running') activity = asRestartInterrupted(activity);
+        }
+        activity = withTiming(activity, Date.now());
         activityCache.set(sid, { live: true, events, activity });
         return activity;
       }
       const persisted = readPersistedActivity(sid);
-      return persisted ? withTiming(persisted, Date.now()) : null;
+      if (!persisted) return null;
+      // 持久化日志里还停在 running（turn/start 后没有 turn/end），而宿主已经不在跑它：
+      // 按「宿主/客户端重启中断」呈现，界面才能给出「继续」按钮。仅在真实宿主（带 agents/sessionController 服务）时改写，
+      // 纯静态解析（单测 / 离线查看）仍保持原始事件口径。
+      const view = hasControlPlane() ? asRestartInterrupted(persisted) : persisted;
+      return withTiming(view, Date.now());
     } catch { return null; }
+  }
+
+  function hasControlPlane() {
+    return !!(getService(ctx, 'agents') || getService(ctx, 'sessionController') || getService(ctx, 'sessionAutoResume'));
   }
 
   /** 后台分批预热历史会话实况缓存，避免第一次打开项目时同步解压阻塞事件循环。 */
@@ -389,13 +466,15 @@ export function registerRoutes(ctx, hub) {
   try {
     ctx.effect(() => {
       const disposers = [];
+      const control = createControl(ctx, hub);
+      disposers.push(() => control.dispose());
       const route = (path, handler) => {
         disposers.push(ctx.webServer.register({
           kind: 'exact',
           path: BASE + path,
-          handler: async (req, res) => {
+          handler: async (req, res, peer) => {
             try {
-              await handler(req, res);
+              await handler(req, res, peer);
             } catch (error) {
               ctx.logger?.warn?.(`[dsh-session-progress] 路由 ${path} 出错：${error.message}`);
               sendJson(res, 500, { ok: false, message: '服务内部错误：' + error.message });
@@ -411,7 +490,7 @@ export function registerRoutes(ctx, hub) {
         if (!sid) return sendJson(res, 400, { ok: false, message: '缺少 sessionId' });
         const live = await hub.liveWithAgents(sid);
         const title = (live && live.title) || '';
-        sendJson(res, 200, { ok: true, sessionId: sid, title, live: live || null });
+        sendJson(res, 200, { ok: true, sessionId: sid, title, live: live || null, control: control.describe(sid, live) });
       });
 
       // 第 N 轮结束提示条：返回第 turn 轮自己的实况摘要（与该轮结束时的口径一致，不受后续轮次影响）。
@@ -421,7 +500,29 @@ export function registerRoutes(ctx, hub) {
         if (!sid) return sendJson(res, 400, { ok: false, message: '缺少 sessionId' });
         const turn = Number(queryParam(req, 'turn'));
         if (!Number.isInteger(turn) || turn <= 0) return sendJson(res, 400, { ok: false, message: 'turn 必须是正整数' });
-        sendJson(res, 200, await hub.turnSummary(sid, turn));
+        const result = await hub.turnSummary(sid, turn);
+        let currentState = null;
+        try { const cur = hub.readActivity(sid); currentState = cur && cur.state ? cur.state : null; } catch { currentState = null; }
+        result.control = control.describe(sid, result && result.summary ? result.summary : null, currentState);
+        sendJson(res, 200, result);
+      });
+
+      // 会话控制：暂停 / 终止 / 继续。POST JSON { sessionId, action }；只允许本机会话所有者调用。
+      route('/control', async (req, res, peer) => {
+        if (req.method !== 'POST') return sendJson(res, 405, { ok: false, message: '仅支持 POST' });
+        if (!isOwnerPeer(peer)) return sendJson(res, 403, { ok: false, code: 'forbidden', message: '只有本机会话所有者可以控制会话' });
+        const raw = await readJsonBody(req, 4096);
+        if (raw.tooLarge) return sendJson(res, 413, { ok: false, code: 'body-too-large', message: '请求体过大（上限 4096 字节）' });
+        if (raw.badJson) return sendJson(res, 400, { ok: false, code: 'bad-json', message: '请求体不是合法 JSON' });
+        const body = raw.value && typeof raw.value === 'object' ? raw.value : {};
+        const result = await control.handle(
+          typeof body.sessionId === 'string' ? body.sessionId : '',
+          typeof body.action === 'string' ? body.action : '',
+        );
+        const status = Number.isInteger(result.status) ? result.status : (result.ok ? 200 : 500);
+        const payload = { ...result };
+        delete payload.status;
+        sendJson(res, status, payload);
       });
 
       // 实时推送（Server-Sent Events）：连接建立后服务端每秒检查一次实况，
@@ -463,7 +564,7 @@ export function registerRoutes(ctx, hub) {
           Promise.resolve(hub.liveWithAgents(sid)).then(async (live) => {
             if (closed) return;
             const title = (live && live.title) || '';
-            const payload = { ok: true, sessionId: sid, title, live: live || null };
+            const payload = { ok: true, sessionId: sid, title, live: live || null, control: control.describe(sid, live) };
             const fp = streamFingerprint(payload);
             const now = Date.now();
             if (force || fp !== lastKey || now - lastSentAt >= 10000) {

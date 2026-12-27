@@ -1025,3 +1025,209 @@ test('前沿遥测：渲染 token/缓存/工具/步骤/改动/节奏、健康雷
     rt.unmount()
   }
 })
+
+test('会话控制按钮：运行中显示暂停/终止，点击后 POST /control、等待期间禁用、成功后刷新实况并出现继续', async () => {
+  let releaseControl
+  const controlGate = new Promise((resolve) => { releaseControl = resolve })
+  const live = {
+    state: 'running', stateLabel: '进行中', percent: 40, phase: 'coding', phaseLabel: '编码实现中', turnNo: 2, todoDone: 1, todoTotal: 2,
+    control: { available: true, canPause: true, canTerminate: true, canContinue: false, pendingHuman: 0 }
+  }
+  const calls = []
+  const fetchImpl = (url, o = {}) => {
+    const method = o.method || 'GET'
+    calls.push({ url, method, body: o.body })
+    if (method === 'GET' && url.includes('/plugins/dsh-session-progress/live')) {
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, sessionId: 'sid-ctl', title: '受控会话', live: JSON.parse(JSON.stringify(live)), control: JSON.parse(JSON.stringify(live.control)) }) })
+    }
+    if (method === 'POST' && url.includes('/plugins/dsh-session-progress/control')) {
+      return controlGate.then(() => ({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, action: 'pause', state: 'paused', via: 'pause', report: { goalPaused: false, subagentsInterrupted: 0, wakeMessagesCleared: 0, clearedQueued: 0, rounds: 1, degraded: [], errors: [] } }) }))
+    }
+    return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({ ok: false }) })
+  }
+  const { registrations, kit } = loadPlugin(fetchImpl)
+  const dock = registrations['conversation.input.dock']
+  const rt = mount(kit, dock.comp, { sessionId: 'sid-ctl' })
+  await flush()
+  try {
+    const pause = find(rt.tree, (n) => n.props && n.props['data-control'] === 'pause')
+    const term = find(rt.tree, (n) => n.props && n.props['data-control'] === 'terminate')
+    assert.ok(pause && term, '运行中应显示暂停与终止按钮')
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-control'] === 'continue'), null, '运行中不显示继续')
+    assert.equal(textOf(pause), '暂停')
+    assert.equal(textOf(term), '终止')
+    assert.equal(pause.props.disabled, false)
+    assert.equal(rt.tree.props['data-state'], 'running')
+    pause.props.onClick()
+    await flush(5)
+    const post = calls.find((c) => c.method === 'POST')
+    assert.ok(post, '点击暂停应 POST /control')
+    assert.match(post.url, /\/plugins\/dsh-session-progress\/control$/)
+    assert.deepEqual(JSON.parse(post.body), { sessionId: 'sid-ctl', action: 'pause' })
+    const busyPause = find(rt.tree, (n) => n.props && n.props['data-control'] === 'pause')
+    assert.equal(busyPause.props.disabled, true, '等待期间按钮禁用，防重复点击')
+    assert.equal(textOf(busyPause), '暂停中…')
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-control'] === 'terminate').props.disabled, true, '同一时刻只允许一个控制动作')
+    const liveBefore = calls.filter((c) => c.method === 'GET' && c.url.includes('/live')).length
+    live.state = 'stopped'; live.stateLabel = '已暂停'; live.control = { available: true, canPause: false, canTerminate: false, canContinue: true, pendingHuman: 0 }
+    releaseControl()
+    await flush(30)
+    assert.ok(calls.filter((c) => c.method === 'GET' && c.url.includes('/live')).length > liveBefore, '控制成功后应强制刷新一次 /live')
+    assert.equal(rt.tree.props['data-state'], 'stopped')
+    const cont = find(rt.tree, (n) => n.props && n.props['data-control'] === 'continue')
+    assert.ok(cont, '暂停后应出现继续按钮')
+    assert.equal(textOf(cont), '继续')
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-control'] === 'pause'), null, '暂停后不再显示暂停按钮')
+    cont.props.onClick()
+    await flush(10)
+    const posts = calls.filter((c) => c.method === 'POST')
+    assert.equal(posts.length, 2)
+    assert.deepEqual(JSON.parse(posts[1].body), { sessionId: 'sid-ctl', action: 'continue' })
+  } finally {
+    rt.unmount()
+  }
+})
+
+test('错误诊断与继续：失败实况渲染错误码/原因/结论/结论徽标，可重试错误按钮为「重试并继续」，控制失败给出明确错误', async () => {
+  const live = {
+    state: 'failed', stateLabel: '本轮失败', percent: 60, turnNo: 3, endKind: 'error', endError: '429 Too Many Requests',
+    diagnosis: {
+      kind: 'error', code: 'RATE_LIMIT', title: '模型服务限流',
+      cause: '模型服务返回限流（429 Too Many Requests）',
+      conclusion: '稍等片刻后重试；插件会走原生重试', verdict: '可重试', retryable: true, actions: ['retry']
+    },
+    control: { available: true, canPause: false, canTerminate: false, canContinue: true, pendingHuman: 0 }
+  }
+  let failNext = true
+  const calls = []
+  const fetchImpl = (url, o = {}) => {
+    const method = o.method || 'GET'
+    calls.push({ url, method, body: o.body })
+    if (method === 'GET' && url.includes('/plugins/dsh-session-progress/live')) {
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, sessionId: 'sid-fail', title: '失败会话', live: JSON.parse(JSON.stringify(live)), control: JSON.parse(JSON.stringify(live.control)) }) })
+    }
+    if (method === 'POST' && url.includes('/plugins/dsh-session-progress/control')) {
+      if (failNext) return Promise.resolve({ ok: false, status: 409, json: () => Promise.resolve({ ok: false, code: 'pending', message: '该会话正在执行另一个控制操作，请稍候再试' }) })
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, action: 'continue', state: 'running', via: 'native-retry', report: {} }) })
+    }
+    return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({ ok: false }) })
+  }
+  const { registrations, kit } = loadPlugin(fetchImpl)
+  const dock = registrations['conversation.input.dock']
+  const rt = mount(kit, dock.comp, { sessionId: 'sid-fail' })
+  await flush()
+  try {
+    assert.equal(rt.tree.props['data-state'], 'failed')
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-control'] === 'pause'), null, '失败后不显示暂停')
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-control'] === 'terminate'), null, '失败后不显示终止')
+    const diagBox = find(rt.tree, (n) => n.props && String(n.props.className || '').includes('pd-dock-diag'))
+    assert.ok(diagBox, '失败实况应渲染诊断块')
+    assert.equal(diagBox.props['data-diag-code'], 'RATE_LIMIT')
+    assert.equal(diagBox.props['data-diag-kind'], 'error')
+    const dtxt = textOf(diagBox)
+    assert.match(dtxt, /RATE_LIMIT/)
+    assert.match(dtxt, /模型服务限流/)
+    assert.match(dtxt, /原因/)
+    assert.match(dtxt, /模型服务返回限流（429 Too Many Requests）/)
+    assert.match(dtxt, /结论/)
+    assert.match(dtxt, /稍等片刻后重试/)
+    assert.match(dtxt, /可重试/)
+    const cont = find(rt.tree, (n) => n.props && n.props['data-control'] === 'continue')
+    assert.ok(cont, '失败且可继续时应出现继续按钮')
+    assert.equal(textOf(cont), '重试并继续')
+    cont.props.onClick()
+    await flush(10)
+    const alert = find(rt.tree, (n) => n.props && n.props.role === 'alert')
+    assert.ok(alert, '控制失败应给出可见错误')
+    assert.match(textOf(alert), /该会话正在执行另一个控制操作/)
+    assert.equal(calls.filter((c) => c.method === 'POST').length, 1)
+    assert.deepEqual(JSON.parse(calls.find((c) => c.method === 'POST').body), { sessionId: 'sid-fail', action: 'continue' })
+    // 第二次成功：实况变为运行中，刷新后显示暂停/终止且诊断块消失
+    failNext = false
+    live.state = 'running'; live.stateLabel = '进行中'; live.diagnosis = undefined
+    live.control = { available: true, canPause: true, canTerminate: true, canContinue: false, pendingHuman: 0 }
+    find(rt.tree, (n) => n.props && n.props['data-control'] === 'continue').props.onClick()
+    await flush(30)
+    assert.equal(rt.tree.props['data-state'], 'running')
+    assert.ok(find(rt.tree, (n) => n.props && n.props['data-control'] === 'pause'), '继续成功后回到运行中，显示暂停')
+    assert.equal(find(rt.tree, (n) => n.props && String(n.props.className || '').includes('pd-dock-diag')), null, '恢复运行后不再显示错误诊断')
+    assert.equal(find(rt.tree, (n) => n.props && n.props.role === 'alert'), null, '成功操作后错误提示清除')
+  } finally {
+    rt.unmount()
+  }
+})
+
+test('轮末提示条：失败轮显示错误码、原因与结论，「重试并继续」按钮可控制；暂停轮显示「本轮已暂停」与「继续」', async () => {
+  const summaries = {
+    3: {
+      state: 'failed', stateLabel: '本轮失败', turnNo: 3, endKind: 'error', endError: '401 Unauthorized',
+      diagnosis: { kind: 'error', code: 'AUTH', title: '模型凭据无效', cause: '模型服务返回 401 Unauthorized', conclusion: '到「设置 → 模型」检查并更新 API Key 后重试', verdict: '需先处理', retryable: false, actions: ['fix-credential'] }
+    },
+    4: {
+      state: 'stopped', stateLabel: '已暂停', turnNo: 4, endKind: 'aborted',
+      diagnosis: { kind: 'aborted', code: 'PAUSED_BY_USER', title: '已暂停', cause: '用户点击了「暂停」', conclusion: '点「继续」从断点接着做', verdict: '可继续', retryable: false, actions: ['continue'] }
+    }
+  }
+  const calls = []
+  const fetchImpl = (url, o = {}) => {
+    const method = o.method || 'GET'
+    calls.push({ url, method, body: o.body })
+    if (method === 'GET' && url.includes('/plugins/dsh-session-progress/turn')) {
+      const m = /[?&]turn=(\d+)/.exec(url)
+      const t = m ? Number(m[1]) : 0
+      const summary = summaries[t]
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, found: !!summary, summary, control: { available: true, canPause: false, canTerminate: false, canContinue: !!summary && summary.state !== 'running', pendingHuman: 0 } }) })
+    }
+    if (method === 'POST' && url.includes('/plugins/dsh-session-progress/control')) {
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, action: 'continue', state: 'running', via: 'text-continue', report: {} }) })
+    }
+    return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({ ok: false }) })
+  }
+  const { registrations, kit } = loadPlugin(fetchImpl)
+  const tail = registrations['conversation.chat.turnTail']
+  assert.ok(tail && typeof tail.comp === 'function', '应注册 conversation.chat.turnTail')
+  // 失败轮
+  const rt = mount(kit, tail.comp, { sessionId: 'sid-tail', turn: { turn: 3 } })
+  await flush()
+  try {
+    assert.ok(rt.tree, '失败轮应渲染轮末提示条')
+    assert.equal(rt.tree.props['data-state'], 'failed')
+    assert.match(rt.tree.props.className, /pd-turn-end-bad/)
+    const txt = textOf(rt.tree)
+    assert.match(txt, /本轮任务出错/)
+    assert.match(txt, /AUTH/)
+    assert.match(txt, /原因/)
+    assert.match(txt, /模型服务返回 401 Unauthorized/)
+    assert.match(txt, /结论/)
+    assert.match(txt, /到「设置 → 模型」检查并更新 API Key 后重试/)
+    assert.match(txt, /需先处理/)
+    const btn = find(rt.tree, (n) => n.props && n.props['data-control'] === 'continue')
+    assert.ok(btn, '失败轮应显示继续按钮')
+    assert.equal(textOf(btn), '继续', '不可重试的错误不写「重试并继续」')
+    btn.props.onClick()
+    await flush(10)
+    const posts = calls.filter((c) => c.method === 'POST')
+    assert.equal(posts.length, 1)
+    assert.deepEqual(JSON.parse(posts[0].body), { sessionId: 'sid-tail', action: 'continue' })
+    assert.ok(calls.filter((c) => c.method === 'GET' && c.url.includes('/turn')).length >= 2, '继续成功后应重新拉取该轮小结')
+  } finally {
+    rt.unmount()
+  }
+  // 暂停轮
+  const rt2 = mount(kit, tail.comp, { sessionId: 'sid-tail', turn: { turn: 4 } })
+  await flush()
+  try {
+    assert.ok(rt2.tree, '暂停轮应渲染轮末提示条')
+    assert.equal(rt2.tree.props['data-state'], 'stopped')
+    assert.match(rt2.tree.props.className, /pd-turn-end-hold/)
+    const txt = textOf(rt2.tree)
+    assert.match(txt, /本轮已暂停/)
+    assert.match(txt, /PAUSED_BY_USER/)
+    assert.match(txt, /已暂停：点「继续」从断点接着做/)
+    const btn = find(rt2.tree, (n) => n.props && n.props['data-control'] === 'continue')
+    assert.ok(btn)
+    assert.equal(textOf(btn), '继续')
+  } finally {
+    rt2.unmount()
+  }
+})

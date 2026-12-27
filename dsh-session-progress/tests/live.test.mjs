@@ -53,7 +53,7 @@ const getPath = (routes, path, method = 'GET') => {
   return request(handler, path, method)
 }
 
-test('apply：注册 sessionProgress 服务与 /live、/turn 两条 HTTP 路由', () => {
+test('apply：注册 sessionProgress 服务与 /live、/turn、/stream、/control 四条 HTTP 路由', () => {
   const env = makeCtx({})
   apply(env.ctx)
   const api = env.provided.sessionProgress
@@ -62,6 +62,7 @@ test('apply：注册 sessionProgress 服务与 /live、/turn 两条 HTTP 路由'
     assert.equal(typeof api[fn], 'function', 'sessionProgress 缺少方法 ' + fn)
   }
   assert.deepEqual([...env.routes.keys()].sort(), [
+    '/plugins/dsh-session-progress/control',
     '/plugins/dsh-session-progress/live',
     '/plugins/dsh-session-progress/stream',
     '/plugins/dsh-session-progress/turn'

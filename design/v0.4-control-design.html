@@ -1,0 +1,879 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>DSH 会话进度插件 v0.4 · 会话控制设计图</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0}
+:root{
+  --ui:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif;
+  --disp:"Bahnschrift","Segoe UI Variable Display","Microsoft YaHei UI",sans-serif;
+  --mono:"Cascadia Mono","Consolas","SFMono-Regular",monospace;
+  --ink:#0f1b2d;--ink2:#3c4a5e;--ink3:#6b7a90;--rule:#d5dce8;
+}
+body{background:#EDF0F5;background-image:radial-gradient(rgba(15,27,45,.075) 1px,transparent 1.2px);background-size:22px 22px;font-family:var(--ui);color:var(--ink);-webkit-font-smoothing:antialiased}
+.board{width:1500px;margin:0 auto;padding:42px 0 46px}
+code,.mono{font-family:var(--mono)}
+
+/* ---------- header ---------- */
+.hd{display:flex;justify-content:space-between;align-items:flex-end;gap:36px;padding:0 4px 24px;border-bottom:2px solid var(--ink)}
+.kicker{font-family:var(--mono);font-size:11.5px;font-weight:600;letter-spacing:.14em;color:#2563eb;margin-bottom:12px}
+h1{margin:0;font-family:var(--disp);font-size:44px;font-weight:700;letter-spacing:.01em;line-height:1.08;color:var(--ink)}
+h1 span{display:block;margin-top:8px;font-size:23px;font-weight:500;letter-spacing:.12em;color:#2563eb}
+.sub{margin:14px 0 0;max-width:720px;font-size:13.5px;line-height:1.7;color:var(--ink2)}
+.hd-r{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:14px}
+.meta-row{display:flex;gap:6px}
+.mchip{display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:7px;border:1px solid #cbd5e1;background:#fff;font-size:11.5px;font-weight:600;color:var(--ink2);white-space:nowrap}
+.mchip.hot{border-color:#fcd34d;background:#fffbeb;color:#92400e}
+.legend{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px 6px;max-width:430px}
+.lg{display:inline-flex;align-items:center;gap:5px;height:23px;padding:0 8px;border-radius:6px;background:#fff;border:1px solid #dbe2ec;font-size:11px;color:var(--ink2);white-space:nowrap}
+.lg i{width:7px;height:7px;border-radius:50%;flex:none}
+.lg .run{background:#2563eb}.lg .warn{background:#d97706}.lg .err{background:#dc2626}.lg .mut{background:#64748b}.lg .ok{background:#16a34a}
+
+/* ---------- sections ---------- */
+section{margin-top:34px}
+.sec-h{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.idx{font-family:var(--disp);font-size:15px;font-weight:700;color:#2563eb;letter-spacing:.06em;padding:2px 7px;border:1.5px solid #2563eb;border-radius:6px;line-height:1.3;background:#fff}
+.sec-h h2{margin:0;font-size:20px;font-weight:700;letter-spacing:.01em;white-space:nowrap}
+.sec-note{margin-left:auto;font-size:12px;color:var(--ink3);text-align:right;line-height:1.5}
+.sub-h{display:flex;align-items:baseline;gap:10px;margin:24px 2px 10px;font-size:15px;font-weight:700}
+.sub-h span{font-size:11.5px;font-weight:500;color:var(--ink3)}
+
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+.state{min-width:0;background:#fff;border:1px solid #D5DCE8;border-radius:16px;padding:13px 15px 15px;box-shadow:0 1px 0 rgba(15,27,45,.03)}
+.state-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:9px}
+.tag{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:700;letter-spacing:.01em;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;flex:none}
+.dot.run{background:#2563eb}.dot.warn{background:#d97706}.dot.err{background:#dc2626}.dot.mut{background:#64748b}.dot.ok{background:#16a34a}
+.trig{font-size:11.5px;color:var(--ink3);text-align:right;line-height:1.45}
+.stage{min-width:0;background:#F6F8FB;border:1px solid #E3E8F0;border-radius:12px;padding:15px 15px 13px}
+.annot{margin:9px 2px 0;font-size:11.5px;line-height:1.55;color:var(--ink2)}
+.annot b{font-weight:600;color:var(--ink)}
+.annot .mono{font-size:10.5px;color:#b91c1c}
+
+/* ---------- dock (real plugin tokens) ---------- */
+.dock{
+  --acc:#4c8ef7;--ok:#22c55e;--warn:#f59e0b;--err:#ef4444;--text:#111827;--t2:#4b5563;--t3:#6b7280;
+  --line:rgba(120,120,120,.18);--card:#ffffff;--ctl-bg:#2563eb;--ctl-fg:#ffffff;
+  position:relative;background:var(--card);border:1px solid color-mix(in srgb,var(--line) 92%,transparent);border-radius:14px;
+  box-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 32px -22px rgba(0,0,0,.42);
+  padding:11px 14px;color:var(--text);font-size:12.5px;line-height:1.45}
+.dock.err{border-color:color-mix(in srgb,var(--err) 30%,var(--line));background:linear-gradient(180deg,color-mix(in srgb,var(--err) 3%,var(--card)),var(--card))}
+.d-top{display:flex;align-items:center;gap:6px 8px;min-width:0;flex-wrap:nowrap}
+.d-glyph{display:inline-flex;flex:none;align-items:center;justify-content:center;width:24px;height:24px;border-radius:7px;font-size:11.5px;font-weight:800;line-height:1;color:#fff;background:var(--t3)}
+.d-glyph.run{background:var(--acc)}.d-glyph.warn{background:var(--warn)}.d-glyph.err{background:var(--err)}
+.d-title{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px;font-weight:600;letter-spacing:.005em}
+.d-basis{flex:none;font-size:10.5px;font-weight:600;line-height:1.5;letter-spacing:.02em;padding:1px 0 1px 10px;box-shadow:inset 1px 0 0 color-mix(in srgb,var(--line) 130%,transparent);color:var(--t3);white-space:nowrap}
+.d-meta{margin-left:auto;flex:none;display:flex;align-items:center;gap:9px;font-size:11.5px;color:var(--t3);white-space:nowrap;font-variant-numeric:tabular-nums}
+.d-state{display:inline-flex;align-items:center;gap:6px;font-weight:600;color:var(--t2)}
+.d-state::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+.d-state.run{color:var(--acc)}.d-state.warn{color:var(--warn)}.d-state.err{color:var(--err)}.d-state.mut{color:var(--t3)}
+.d-health{display:inline-flex;align-items:center;gap:5px;color:var(--t3)}
+.d-health i{width:6px;height:6px;border-radius:50%;background:var(--ok);flex:none}
+.d-eta{font-weight:600;color:var(--acc)}
+.d-actions{display:inline-flex;align-items:center;gap:4px;flex:none}
+.d-pct{min-width:40px;text-align:right;font-weight:700;font-size:15px;letter-spacing:-.02em;color:var(--text);margin:0 2px}
+.d-ico{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:7px;color:var(--t3)}
+.d-track{position:relative;height:4px;margin-top:11px;border-radius:999px;overflow:hidden;background:color-mix(in srgb,var(--text) 9%,transparent)}
+.d-track i{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:linear-gradient(90deg,color-mix(in srgb,var(--acc) 76%,transparent),var(--acc))}
+.dock.warn .d-track i{background:linear-gradient(90deg,color-mix(in srgb,var(--warn) 70%,transparent),var(--warn))}
+.dock.err .d-track i{background:linear-gradient(90deg,color-mix(in srgb,var(--err) 76%,transparent),var(--err))}
+.dock.mut .d-track i{background:linear-gradient(90deg,color-mix(in srgb,var(--t3) 66%,transparent),var(--t3))}
+.d-foot{display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px;margin-top:9px;min-width:0;font-size:11.5px}
+.d-stages{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.st{display:inline-flex;align-items:center;gap:5px;color:var(--t3);font-weight:500;white-space:nowrap;line-height:1.25}
+.st em{font-style:normal;font-size:10px;font-variant-numeric:tabular-nums}
+.st + .st::before{content:'';width:14px;height:1px;background:color-mix(in srgb,var(--line) 130%,transparent);flex:none}
+.st.done{color:var(--t2)}.st.done b{color:var(--acc);font-weight:700}
+.dock.warn .st.done b{color:var(--warn)}.dock.err .st.done b{color:var(--err)}
+.st.cur{color:var(--text);font-weight:600}
+.st.cur em{color:var(--acc);font-weight:600}
+.dock.warn .st.cur em{color:var(--warn)}.dock.err .st.cur em{color:var(--err)}
+.d-note{margin-left:auto;flex:0 1 auto;min-width:0;font-size:11px;line-height:1.5;color:var(--t3);text-align:right;font-variant-numeric:tabular-nums}
+.d-note b{font-weight:600;color:var(--t2)}
+
+/* control buttons */
+.ctl{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:24px;padding:0 9px;border-radius:7px;border:1px solid transparent;font:inherit;font-size:11.5px;font-weight:600;line-height:1;letter-spacing:.01em;white-space:nowrap;flex:none}
+.ctl.pause{color:var(--t2);border-color:color-mix(in srgb,var(--line) 165%,transparent);background:transparent}
+.ctl.stop{color:var(--err);border-color:color-mix(in srgb,var(--err) 32%,transparent);background:color-mix(in srgb,var(--err) 6%,transparent)}
+.ctl.go{color:var(--ctl-fg);background:var(--ctl-bg);box-shadow:0 1px 2px color-mix(in srgb,var(--ctl-bg) 36%,transparent)}
+.ctl.off{opacity:.4}
+.ctl.busy{color:var(--t2);border-color:color-mix(in srgb,var(--line) 165%,transparent);background:color-mix(in srgb,var(--text) 4.5%,transparent)}
+.spin{width:10px;height:10px;border-radius:50%;border:1.5px solid currentColor;border-top-color:transparent;display:inline-block;flex:none}
+.ico{display:inline-block;width:11px;height:11px;background:currentColor;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat;flex:none}
+.ico.pause{--m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect x='2' y='1.5' width='2.6' height='9' rx='1' fill='%23000'/%3E%3Crect x='7.4' y='1.5' width='2.6' height='9' rx='1' fill='%23000'/%3E%3C/svg%3E")}
+.ico.stop{--m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect x='2' y='2' width='8' height='8' rx='1.6' fill='%23000'/%3E%3C/svg%3E")}
+.ico.play{--m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 1.6v8.8c0 .5.5.8.9.5l6.6-4.4a.6.6 0 0 0 0-1L3.9 1.1c-.4-.3-.9 0-.9.5Z' fill='%23000'/%3E%3C/svg%3E")}
+.ico.retry{--m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M10 6a4 4 0 1 1-1.2-2.8M10 1.6v2.6H7.4' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+.ico.copy{width:13px;height:13px;--m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='11' height='11' rx='2'/%3E%3Cpath d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/%3E%3C/svg%3E")}
+.ico.gear{width:13px;height:13px;--m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cline x1='4' y1='6' x2='20' y2='6'/%3E%3Cline x1='4' y1='12' x2='20' y2='12'/%3E%3Cline x1='4' y1='18' x2='20' y2='18'/%3E%3Ccircle cx='9' cy='6' r='2' fill='%23000' stroke='none'/%3E%3Ccircle cx='15' cy='12' r='2' fill='%23000' stroke='none'/%3E%3Ccircle cx='8' cy='18' r='2' fill='%23000' stroke='none'/%3E%3C/svg%3E")}
+.ico.chev{width:14px;height:14px;--m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 15 12 9 18 15'/%3E%3C/svg%3E")}
+
+/* diagnosis block */
+.diag{margin-top:10px;padding:9px 11px 9px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--err) 24%,transparent);background:color-mix(in srgb,var(--err) 5%,transparent);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;align-items:start}
+.diag-main{min-width:0}
+.diag-title{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12.5px;font-weight:600;color:var(--text);line-height:1.5}
+.diag-ico{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:var(--err);color:#fff;font-size:10px;font-weight:800;line-height:1;flex:none}
+.code{font-family:var(--mono);font-size:10.5px;font-weight:600;letter-spacing:.02em;padding:1px 6px;border-radius:5px;background:color-mix(in srgb,var(--err) 13%,transparent);color:var(--err);white-space:nowrap}
+.diag-line{font-size:11.5px;line-height:1.55;color:var(--t2);margin-top:2px}
+.diag-line b{font-weight:600;color:var(--text)}
+.diag-line .good{color:var(--ok);font-weight:600}
+.diag-line .warn{color:var(--warn);font-weight:600}
+.diag-verdict{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:6px;font-size:11px;font-weight:600;white-space:nowrap;border:1px solid transparent}
+.diag-verdict.retry{color:var(--ok);background:color-mix(in srgb,var(--ok) 10%,transparent);border-color:color-mix(in srgb,var(--ok) 26%,transparent)}
+.diag-verdict.no{color:var(--err);background:color-mix(in srgb,var(--err) 9%,transparent);border-color:color-mix(in srgb,var(--err) 24%,transparent)}
+
+.composer{display:flex;align-items:center;justify-content:space-between;margin:10px 0 0;height:42px;padding:0 8px 0 14px;border-radius:14px;border:1px solid #dfe4ec;background:#fff;color:#98a2b3;font-size:12.5px;box-shadow:0 1px 2px rgba(16,24,40,.03)}
+.composer i{display:inline-flex;align-items:center;justify-content:center;width:27px;height:27px;border-radius:9px;background:#eef1f6;color:#98a2b3;font-style:normal;font-size:14px;font-weight:700}
+
+/* inline control error */
+.ctl-err{display:flex;align-items:flex-start;gap:6px;margin-top:8px;padding:6px 9px;border-radius:8px;border:1px solid rgba(220,38,38,.22);background:rgba(220,38,38,.05);color:#b91c1c;font-size:11.5px;line-height:1.5}
+.ctl-err b{font-weight:600}
+.ctl-err .mono{font-size:10.5px;padding:0 4px;border-radius:4px;background:rgba(220,38,38,.1)}
+
+/* ---------- turn-end banners ---------- */
+.tails{display:flex;flex-direction:column;gap:10px;background:#F6F8FB;border:1px solid #E3E8F0;border-radius:12px;padding:15px}
+.tail{display:flex;align-items:flex-start;gap:9px;padding:9px 12px;border-radius:10px;border:1px solid rgba(22,163,74,.24);background:rgba(22,163,74,.045);font-size:11.5px;line-height:1.55;color:#4b5563;background-color:#fff}
+.tail.err{border-color:rgba(220,38,38,.26);background-color:rgba(220,38,38,.035)}
+.tail.warn{border-color:rgba(217,119,6,.30);background-color:rgba(217,119,6,.045)}
+.tail.mut{border-color:rgba(100,116,139,.28);background-color:rgba(100,116,139,.05)}
+.tail-glyph{display:inline-flex;flex:none;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:#16a34a;color:#fff;font-size:10px;font-weight:700;margin-top:1px}
+.tail.err .tail-glyph{background:#dc2626}.tail.warn .tail-glyph{background:#d97706}.tail.mut .tail-glyph{background:#64748b}
+.tail-main{flex:1 1 auto;min-width:0}
+.tail-title{font-weight:600;color:#111827;font-size:12px;display:flex;align-items:center;flex-wrap:wrap;gap:4px 7px;line-height:1.6}
+.tail-line{color:#4b5563}
+.tail-line b{color:#111827;font-weight:600}
+.tail-line .good{color:#15803d;font-weight:600}.tail-line .bad{color:#b91c1c;font-weight:600}
+.tail-btns{flex:none;display:flex;gap:5px;align-items:center;margin-left:8px;padding-top:1px}
+.code.warn{background:rgba(217,119,6,.13);color:#b45309}
+.code.mut{background:rgba(100,116,139,.14);color:#475569}
+.ctl.on-light.go{--ctl-bg:#2563eb;--ctl-fg:#fff}
+.ctl.on-light.pause{--t2:#4b5563;--line:rgba(120,120,120,.18)}
+.ctl.on-light.stop{--err:#dc2626}
+
+/* ---------- diagrams ---------- */
+.diagram{background:#fff;border:1px solid #D5DCE8;border-radius:16px;padding:16px 18px 10px}
+.diagram svg{display:block;width:100%;height:auto}
+.diagram-cap{display:flex;gap:22px;align-items:flex-start;margin:2px 4px 0;padding-top:10px;border-top:1px dashed #D5DCE8;font-size:11.5px;line-height:1.6;color:var(--ink2)}
+.diagram-cap b{color:var(--ink);font-weight:600}
+.route{background:#fff;border:1px solid #D5DCE8;border-radius:16px;padding:14px 18px 14px;margin-top:16px}
+.route-h{display:flex;align-items:baseline;gap:10px;margin-bottom:6px}
+.route-h h3{margin:0;font-size:14.5px;font-weight:700}
+.route-h span{font-size:11.5px;color:var(--ink3)}
+.r-row{display:grid;grid-template-columns:30px 320px 54px minmax(0,1fr);align-items:center;gap:0 10px;padding:6px 0;position:relative}
+.r-step{width:24px;height:24px;border-radius:50%;background:#EFF6FF;color:#2563eb;font-weight:700;font-size:12px;display:inline-flex;align-items:center;justify-content:center;position:relative;z-index:1;border:1px solid #bfdbfe;font-variant-numeric:tabular-nums}
+.r-row:not(:last-child) .r-step::after{content:'';position:absolute;left:11px;top:24px;width:1.5px;height:calc(100% + 2px);background:#cbd5e1;z-index:0}
+.r-cond{font-size:12.5px;font-weight:600;color:#0f1b2d;display:flex;flex-direction:column;gap:1px;line-height:1.5}
+.r-cond em{font-style:normal;font-family:var(--mono);font-size:10.5px;font-weight:500;color:#64748b;white-space:normal}
+.r-arrow{font-size:11.5px;font-weight:700;color:#15803d;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.r-arrow::after{content:'';width:0;height:0;border-left:5px solid currentColor;border-top:3.5px solid transparent;border-bottom:3.5px solid transparent}
+.r-arrow.dim{color:#94a3b8}
+.r-out{font-size:12px;line-height:1.5;color:#334155;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:9px;padding:6px 10px;min-width:0}
+.r-out code{font-family:var(--mono);font-size:11px;color:#0f1b2d}
+.r-out.go{background:#F0FDF4;border-color:#BBF7D0;color:#14532d}
+.r-out.go code{color:#14532d}
+.r-out.last{background:#EFF6FF;border-color:#BFDBFE;color:#1e3a8a}
+.r-out.last code{color:#1e3a8a}
+
+/* ---------- sequence ---------- */
+.seq{background:#fff;border:1px solid #D5DCE8;border-radius:16px;padding:10px 18px 12px}
+.seq-row{display:grid;grid-template-columns:34px 124px minmax(0,1fr);align-items:start;gap:0 10px;padding:6px 0;border-bottom:1px dashed #E2E8F0}
+.seq-row:last-child{border-bottom:0}
+.sn{font-family:var(--mono);font-size:11.5px;font-weight:600;color:#94a3b8;padding-top:3px}
+.actor{display:inline-flex;justify-content:center;font-size:11px;font-weight:700;padding:2px 6px;border-radius:6px;border:1px solid transparent;white-space:nowrap;line-height:1.5;width:fit-content}
+.a-dock{color:#1d4ed8;background:#EFF6FF;border-color:#BFDBFE}
+.a-host{color:#6d28d9;background:#F5F3FF;border-color:#DDD6FE}
+.a-svc{color:#0f766e;background:#F0FDFA;border-color:#99F6E4}
+.a-ev{color:#b45309;background:#FFFBEB;border-color:#FDE68A}
+.stext{font-size:12px;line-height:1.6;color:#334155;padding-top:1px}
+.stext code{font-family:var(--mono);font-size:11px;color:#0f1b2d;background:#F1F5F9;padding:0 4px;border-radius:4px}
+.stext b{font-weight:600;color:#0f1b2d}
+.loop{margin:7px 0 8px;border:1px solid #C7D2FE;border-left:3px solid #6366f1;border-radius:10px;background:rgba(99,102,241,.035);padding:4px 12px 5px 12px}
+.loop-tag{display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:700;color:#4338ca;letter-spacing:.01em;padding:5px 0 3px}
+.loop-tag em{font-style:normal;font-family:var(--mono);font-size:10.5px;font-weight:600;color:#6366f1;background:#EEF2FF;border:1px solid #C7D2FE;border-radius:5px;padding:0 5px}
+.loop .seq-row{border-bottom:1px dashed #DDD6FE;padding:5px 0}
+.loop .seq-row:last-child{border-bottom:0}
+
+/* ---------- spec ---------- */
+.spec-grid{display:grid;grid-template-columns:1.15fr 1fr 1fr;gap:16px}
+.spec-card{background:#fff;border:1px solid #D5DCE8;border-radius:16px;padding:14px 16px 15px;min-width:0}
+.spec-card h4{margin:0 0 10px;font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:8px}
+.spec-card h4::before{content:'';width:3px;height:13px;border-radius:2px;background:#2563eb;flex:none}
+.anatomy{background:#F6F8FB;border:1px solid #E3E8F0;border-radius:10px;padding:11px 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.anatomy .grp{display:inline-flex;align-items:center;gap:4px;padding:3px 4px;border:1px dashed #93c5fd;border-radius:9px;background:rgba(37,99,235,.04)}
+.anatomy .lbl{font-size:10.5px;font-family:var(--mono);color:#1d4ed8;margin-left:2px}
+.anatomy .rest{display:inline-flex;align-items:center;gap:4px;color:#6b7280;font-weight:700;font-size:14px;margin-left:2px}
+.spec-list{margin:10px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px}
+.spec-list li{font-size:11.5px;line-height:1.6;color:var(--ink2);padding-left:12px;position:relative}
+.spec-list li::before{content:'';position:absolute;left:0;top:7px;width:5px;height:5px;border-radius:50%;background:#94a3b8}
+.spec-list b{color:var(--ink);font-weight:600}
+.variants{display:flex;flex-direction:column;gap:7px}
+.var{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;align-items:center;gap:0 10px;padding:6px 8px;border-radius:9px;background:#F8FAFC;border:1px solid #E2E8F0}
+.var .ctl{grid-row:1 / span 2;pointer-events:none}
+.var em{font-style:normal;font-size:11.5px;font-weight:600;color:var(--ink);line-height:1.5}
+.var small{font-size:10.5px;color:var(--ink3);line-height:1.45;font-family:var(--mono)}
+.contrast{width:100%;border-collapse:collapse}
+.contrast th{font-size:11px;font-weight:600;color:var(--ink3);text-align:left;padding:0 6px 5px;border-bottom:1px solid #D5DCE8}
+.contrast td{font-size:11.5px;padding:5px 6px;border-bottom:1px dashed #E2E8F0;color:var(--ink2);vertical-align:middle}
+.contrast tr:last-child td{border-bottom:0}
+.contrast .sw{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10.5px;color:var(--ink2)}
+.contrast .sw i{width:14px;height:14px;border-radius:4px;border:1px solid rgba(15,23,42,.12);flex:none}
+.contrast .ratio{font-weight:700;color:#15803d;font-variant-numeric:tabular-nums}
+.contrast .skin{font-weight:600;color:var(--ink)}
+
+/* ---------- skins ---------- */
+.skins{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.skin-card{background:#fff;border:1px solid #D5DCE8;border-radius:14px;padding:11px 12px 10px}
+.skin-card .dock{padding:9px 11px;border-radius:12px}
+.skin-cap{display:flex;align-items:baseline;justify-content:space-between;margin-top:8px;font-size:11.5px}
+.skin-cap b{font-weight:700;color:var(--ink)}
+.skin-cap span{font-family:var(--mono);font-size:10px;color:var(--ink3)}
+.dock[data-skin="ink"]{--acc:#6ea8ff;--ok:#3ddc97;--warn:#fbbf24;--err:#f87171;--text:#e8eefb;--t2:#aebfd8;--t3:#7f93b0;--line:rgba(148,163,184,.22);--card:#101b2e;--ctl-bg:#6ea8ff;--ctl-fg:#0b1526;background:linear-gradient(165deg,#12213a 0%,#0d1728 100%);box-shadow:0 18px 44px -24px rgba(2,8,23,.9),inset 0 1px 0 rgba(255,255,255,.04);border-color:rgba(148,163,184,.2)}
+.dock[data-skin="paper"]{--acc:#2f6fed;--ok:#17803d;--warn:#b45309;--err:#b91c1c;--text:#221f1b;--t2:#57534e;--t3:#8a8175;--line:rgba(120,100,70,.24);--card:#faf6ee;--ctl-bg:#2f6fed;--ctl-fg:#ffffff;background:linear-gradient(165deg,#fdfaf3 0%,#f5eee1 100%);box-shadow:0 16px 36px -24px rgba(80,60,30,.55),inset 0 1px 0 rgba(255,255,255,.6);border-color:rgba(120,100,70,.22)}
+.dock[data-skin="forest"]{--acc:#46d39a;--ok:#4ade80;--warn:#facc15;--err:#fb7185;--text:#e6f6ef;--t2:#a7cdbd;--t3:#799f90;--line:rgba(140,220,190,.2);--card:#0c1f1a;--ctl-bg:#46d39a;--ctl-fg:#04241a;background:linear-gradient(165deg,#102a23 0%,#081814 100%);box-shadow:0 18px 44px -24px rgba(2,14,10,.9),inset 0 1px 0 rgba(255,255,255,.04);border-color:rgba(140,220,190,.18)}
+.dock[data-skin="dusk"]{--acc:#c49bff;--ok:#4ade80;--warn:#fbbf24;--err:#fb7185;--text:#f2eaff;--t2:#c9b9e6;--t3:#9786b8;--line:rgba(196,170,255,.22);--card:#1a1230;--ctl-bg:#c49bff;--ctl-fg:#1c0f33;background:linear-gradient(165deg,#241838 0%,#150e26 100%);box-shadow:0 18px 44px -24px rgba(12,4,28,.9),inset 0 1px 0 rgba(255,255,255,.05);border-color:rgba(196,170,255,.2)}
+.skin-card .d-title{font-size:12.5px}
+.skin-card .d-meta{gap:7px}
+.skin-note{margin:10px 2px 0;font-size:11.5px;line-height:1.6;color:var(--ink2)}
+.skin-note b{color:var(--ink);font-weight:600}
+
+/* ---------- degradation table ---------- */
+.matrix{width:100%;border-collapse:collapse;background:#fff;border:1px solid #D5DCE8;border-radius:14px;overflow:hidden}
+.matrix th{font-size:11.5px;font-weight:700;color:var(--ink2);text-align:left;padding:9px 12px;background:#F6F8FB;border-bottom:1px solid #D5DCE8;white-space:nowrap}
+.matrix td{font-size:12px;line-height:1.6;color:var(--ink2);padding:8px 12px;border-bottom:1px dashed #E2E8F0;vertical-align:top}
+.matrix tr:last-child td{border-bottom:0}
+.matrix td:first-child{white-space:nowrap}
+.matrix code{font-family:var(--mono);font-size:11px;color:#0f1b2d;background:#F1F5F9;padding:1px 5px;border-radius:4px}
+.matrix .no{color:#b91c1c;font-weight:600}
+.matrix .ok{color:#15803d;font-weight:600}
+
+footer{margin-top:30px;padding:14px 4px 0;border-top:1px solid #cbd5e1;display:flex;justify-content:space-between;gap:20px;font-size:11.5px;line-height:1.6;color:var(--ink3)}
+footer b{color:var(--ink2);font-weight:600}
+</style>
+</head>
+<body>
+<div class="board">
+
+<!-- ================= HEADER ================= -->
+<header class="hd">
+  <div class="hd-l">
+    <div class="kicker">DSH · SESSION PROGRESS PLUGIN · v0.4 DESIGN SHEET</div>
+    <h1>会话控制设计图<span>暂停 · 终止 · 继续</span></h1>
+    <p class="sub">先停得稳，再续得上：把「停下当前轮」做成一个收敛到静止状态的动作，把「继续」做成一次点击恰好一次续做。</p>
+  </div>
+  <div class="hd-r">
+    <div class="meta-row"><span class="mchip">设计稿 r1</span><span class="mchip">2026-12-27</span><span class="mchip hot">待评审</span></div>
+    <div class="legend">
+      <span class="lg"><i class="run"></i>运行中</span>
+      <span class="lg"><i class="warn"></i>已暂停 / 已中断</span>
+      <span class="lg"><i class="err"></i>本轮出错</span>
+      <span class="lg"><i class="mut"></i>已终止</span>
+      <span class="lg"><i class="ok"></i>已交付 / 已结束</span>
+    </div>
+  </div>
+</header>
+
+<!-- ================= 01 UI STATES ================= -->
+<section>
+  <div class="sec-h">
+    <span class="idx">01</span><h2>界面状态图</h2>
+    <span class="sec-note">进度条位于输入框上方（<code>conversation.input.dock</code>）· 用插件真实 token 绘制 · 默认浅色皮肤<br>每个状态给出：触发条件 → 进度条形态 → 新按钮与反馈文案</span>
+  </div>
+
+  <div class="grid2">
+
+    <!-- A running -->
+    <div class="state">
+      <div class="state-head"><span class="tag"><i class="dot run"></i>A · 运行中 · 队列为空</span><span class="trig">回合进行中 · inbox 无待发人工消息</span></div>
+      <div class="stage">
+        <div class="dock is-running">
+          <div class="d-top">
+            <span class="d-glyph run">编</span>
+            <span class="d-title">暂停 / 终止控制</span>
+            <span class="d-basis">按计划 4 / 6</span>
+            <span class="d-meta">
+              <span class="d-state run">运行中</span>
+              <span class="d-health"><i></i>状态良好</span>
+              <span class="d-eta">约 2 分钟</span>
+              <span class="d-actions">
+                <span class="ctl pause"><i class="ico pause"></i>暂停</span>
+                <span class="ctl stop"><i class="ico stop"></i>终止</span>
+                <span class="d-pct">62%</span>
+                <span class="d-ico"><i class="ico copy"></i></span>
+                <span class="d-ico"><i class="ico gear"></i></span>
+                <span class="d-ico"><i class="ico chev"></i></span>
+              </span>
+            </span>
+          </div>
+          <div class="d-track"><i style="width:62%"></i></div>
+          <div class="d-foot">
+            <span class="d-stages">
+              <span class="st done"><b>✓</b>理解需求</span>
+              <span class="st done"><b>✓</b>方案设计</span>
+              <span class="st cur">● 编写实现 <em>03:12</em></span>
+              <span class="st">○ 运行验证</span>
+              <span class="st">○ 交付</span>
+            </span>
+            <span class="d-note">队列 <b>0</b> 条 · 预计剩余 2 分 10 秒</span>
+          </div>
+        </div>
+        <div class="composer"><span>给 DeepSeek 发消息…</span><i>↑</i></div>
+      </div>
+      <p class="annot"><b>新增：</b>操作区最左放「暂停」「终止」两个胶囊按钮（百分比之前）。暂停 = 中性描边；终止 = 红色浅底描边，危险语义一眼可辨。</p>
+    </div>
+
+    <!-- B running with queue -->
+    <div class="state">
+      <div class="state-head"><span class="tag"><i class="dot run"></i>B · 运行中 · 队列有 2 条</span><span class="trig">inbox.nextTurn 有 2 条待发人工消息</span></div>
+      <div class="stage">
+        <div class="dock is-running">
+          <div class="d-top">
+            <span class="d-glyph run">编</span>
+            <span class="d-title">暂停 / 终止控制</span>
+            <span class="d-basis">按计划 4 / 6</span>
+            <span class="d-meta">
+              <span class="d-state run">运行中</span>
+              <span class="d-eta">约 2 分钟</span>
+              <span class="d-actions">
+                <span class="ctl pause off"><i class="ico pause"></i>暂停</span>
+                <span class="ctl stop"><i class="ico stop"></i>终止</span>
+                <span class="d-pct">62%</span>
+                <span class="d-ico"><i class="ico copy"></i></span>
+                <span class="d-ico"><i class="ico gear"></i></span>
+                <span class="d-ico"><i class="ico chev"></i></span>
+              </span>
+            </span>
+          </div>
+          <div class="d-track"><i style="width:62%"></i></div>
+          <div class="d-foot">
+            <span class="d-stages">
+              <span class="st done"><b>✓</b>理解需求</span>
+              <span class="st done"><b>✓</b>方案设计</span>
+              <span class="st cur">● 编写实现 <em>03:12</em></span>
+              <span class="st">○ 运行验证</span>
+            </span>
+            <span class="d-note">队列 <b>2</b> 条待发 · 暂停不可用</span>
+          </div>
+        </div>
+        <div class="composer"><span>给 DeepSeek 发消息…</span><i>↑</i></div>
+      </div>
+      <p class="annot"><b>暂停置灰（opacity .4），悬停气泡：</b>「队列有 2 条待发消息，请用终止或等其发送完」。<b>终止气泡：</b>「终止本轮并清空 2 条待发消息」。点击置灰按钮不发请求。</p>
+    </div>
+
+    <!-- C paused -->
+    <div class="state">
+      <div class="state-head"><span class="tag"><i class="dot warn"></i>C · 已暂停</span><span class="trig">暂停收敛完成 · turn/end aborted(user)</span></div>
+      <div class="stage">
+        <div class="dock is-paused warn">
+          <div class="d-top">
+            <span class="d-glyph warn">暂</span>
+            <span class="d-title">暂停 / 终止控制</span>
+            <span class="d-basis">按计划 4 / 6</span>
+            <span class="d-meta">
+              <span class="d-state warn">已暂停</span>
+              <span class="d-health"><i></i>状态良好</span>
+              <span class="d-actions">
+                <span class="ctl go"><i class="ico play"></i>继续</span>
+                <span class="d-pct">62%</span>
+                <span class="d-ico"><i class="ico copy"></i></span>
+                <span class="d-ico"><i class="ico gear"></i></span>
+                <span class="d-ico"><i class="ico chev"></i></span>
+              </span>
+            </span>
+          </div>
+          <div class="d-track"><i style="width:62%"></i></div>
+          <div class="d-foot">
+            <span class="d-stages">
+              <span class="st done"><b>✓</b>理解需求</span>
+              <span class="st done"><b>✓</b>方案设计</span>
+              <span class="st cur">● 编写实现 <em>03:12</em></span>
+              <span class="st">○ 运行验证</span>
+            </span>
+            <span class="d-note"><b>已暂停</b> · 队列 0 条 · 点「继续」从中断处接着做</span>
+          </div>
+        </div>
+        <div class="composer"><span>给 DeepSeek 发消息…</span><i>↑</i></div>
+      </div>
+      <p class="annot"><b>主按钮切换为「继续」</b>（实心强调色）。进度轨冻结为琥珀色，百分比保留 —— 已完成的 62% 不丢。按钮在收起态同样显示。</p>
+    </div>
+
+    <!-- D terminated -->
+    <div class="state">
+      <div class="state-head"><span class="tag"><i class="dot mut"></i>D · 已终止</span><span class="trig">终止收敛完成 · 队列已清空 · 目标已暂停</span></div>
+      <div class="stage">
+        <div class="dock is-stopped mut">
+          <div class="d-top">
+            <span class="d-glyph">止</span>
+            <span class="d-title">暂停 / 终止控制</span>
+            <span class="d-basis">按计划 4 / 6</span>
+            <span class="d-meta">
+              <span class="d-state mut">已终止</span>
+              <span class="d-health"><i></i>状态良好</span>
+              <span class="d-actions">
+                <span class="ctl go"><i class="ico play"></i>继续</span>
+                <span class="d-pct">62%</span>
+                <span class="d-ico"><i class="ico copy"></i></span>
+                <span class="d-ico"><i class="ico gear"></i></span>
+                <span class="d-ico"><i class="ico chev"></i></span>
+              </span>
+            </span>
+          </div>
+          <div class="d-track"><i style="width:62%"></i></div>
+          <div class="d-foot">
+            <span class="d-stages">
+              <span class="st done"><b>✓</b>理解需求</span>
+              <span class="st done"><b>✓</b>方案设计</span>
+              <span class="st cur">● 编写实现 <em>03:12</em></span>
+              <span class="st">○ 运行验证</span>
+            </span>
+            <span class="d-note"><b>已终止</b> · 清空 2 条待发 · 目标已暂停 · 点「继续」可接着做</span>
+          </div>
+        </div>
+        <div class="composer"><span>给 DeepSeek 发消息…</span><i>↑</i></div>
+      </div>
+      <p class="annot"><b>终止 ≠ 删除会话：</b>上下文完整保留，只清掉待发队列并把目标置为暂停，所以不会再自己跑起来；「继续」仍然可用。轨道转为静默灰。</p>
+    </div>
+
+    <!-- E failed retryable -->
+    <div class="state">
+      <div class="state-head"><span class="tag"><i class="dot err"></i>E · 本轮出错 · 可重试</span><span class="trig">turn/end error · code ∈ 可重试集合（示例 RATE_LIMIT）</span></div>
+      <div class="stage">
+        <div class="dock err">
+          <div class="d-top">
+            <span class="d-glyph err">错</span>
+            <span class="d-title">暂停 / 终止控制</span>
+            <span class="d-basis">按计划 4 / 6</span>
+            <span class="d-meta">
+              <span class="d-state err">本轮出错</span>
+              <span class="d-actions">
+                <span class="ctl go"><i class="ico retry"></i>重试并继续</span>
+                <span class="d-pct">62%</span>
+                <span class="d-ico"><i class="ico copy"></i></span>
+                <span class="d-ico"><i class="ico gear"></i></span>
+                <span class="d-ico"><i class="ico chev"></i></span>
+              </span>
+            </span>
+          </div>
+          <div class="diag">
+            <div class="diag-main">
+              <div class="diag-title"><span class="diag-ico">!</span>本轮任务出错 · 提供方限流<span class="code">RATE_LIMIT</span></div>
+              <div class="diag-line"><b>原因</b>　提供方返回 429，请求频率超过限额（原始消息：rate limit exceeded）</div>
+              <div class="diag-line"><b>结论</b>　<span class="good">可重试</span> —— 已完成的步骤保留，点「重试并继续」从失败的那一步接着做</div>
+            </div>
+            <span class="diag-verdict retry">可重试</span>
+          </div>
+          <div class="d-track"><i style="width:62%"></i></div>
+          <div class="d-foot">
+            <span class="d-stages">
+              <span class="st done"><b>✓</b>理解需求</span>
+              <span class="st done"><b>✓</b>方案设计</span>
+              <span class="st cur">● 编写实现 <em>03:12</em></span>
+              <span class="st">○ 运行验证</span>
+            </span>
+            <span class="d-note">失败于 03:12 · 耗时 3 分 04 秒</span>
+          </div>
+        </div>
+        <div class="composer"><span>给 DeepSeek 发消息…</span><i>↑</i></div>
+      </div>
+      <p class="annot"><b>新增诊断块</b>（<code>.pd-dock-diag</code>）：错误码 chip + 一句话原因 + 结论/建议，右侧结论徽标。可重试时主按钮为「重试并继续」，走原生空内容重试（<code>via: native-retry</code>）。</p>
+    </div>
+
+    <!-- F failed non-retryable -->
+    <div class="state">
+      <div class="state-head"><span class="tag"><i class="dot err"></i>F · 本轮出错 · 不可原样重试</span><span class="trig">turn/end error · 示例 CONTEXT_WINDOW_EXCEEDED</span></div>
+      <div class="stage">
+        <div class="dock err">
+          <div class="d-top">
+            <span class="d-glyph err">错</span>
+            <span class="d-title">暂停 / 终止控制</span>
+            <span class="d-basis">按计划 4 / 6</span>
+            <span class="d-meta">
+              <span class="d-state err">本轮出错</span>
+              <span class="d-actions">
+                <span class="ctl go"><i class="ico play"></i>继续</span>
+                <span class="d-pct">62%</span>
+                <span class="d-ico"><i class="ico copy"></i></span>
+                <span class="d-ico"><i class="ico gear"></i></span>
+                <span class="d-ico"><i class="ico chev"></i></span>
+              </span>
+            </span>
+          </div>
+          <div class="diag">
+            <div class="diag-main">
+              <div class="diag-title"><span class="diag-ico">!</span>本轮任务出错 · 上下文超限<span class="code">CONTEXT_WINDOW_EXCEEDED</span></div>
+              <div class="diag-line"><b>原因</b>　本轮对话已超过当前模型的上下文窗口，无法再放入新的输入</div>
+              <div class="diag-line"><b>结论</b>　<span class="warn">原样重试无效</span> —— 请压缩上下文或新开会话后再点「继续」；已完成的改动保留在工作区</div>
+            </div>
+            <span class="diag-verdict no">原样重试无效</span>
+          </div>
+          <div class="d-track"><i style="width:62%"></i></div>
+          <div class="d-foot">
+            <span class="d-stages">
+              <span class="st done"><b>✓</b>理解需求</span>
+              <span class="st done"><b>✓</b>方案设计</span>
+              <span class="st cur">● 编写实现 <em>03:12</em></span>
+              <span class="st">○ 运行验证</span>
+            </span>
+            <span class="d-note">失败于 03:12 · 耗时 3 分 04 秒</span>
+          </div>
+        </div>
+        <div class="composer"><span>给 DeepSeek 发消息…</span><i>↑</i></div>
+      </div>
+      <p class="annot"><b>不可重试错误不出现「重试」：</b>只给「继续」（文本续做，<code>via: text-continue</code>），诊断块直接给出用户该做什么；原始错误码与消息始终可见，未知码归入「未知错误」并展示 requestId。</p>
+    </div>
+
+    <!-- G interrupted after host restart -->
+    <div class="state">
+      <div class="state-head"><span class="tag"><i class="dot warn"></i>G · 宿主重启 / 客户端重启后</span><span class="trig">非活会话开放尾 · 或 turn/end aborted(disposed) / interrupted</span></div>
+      <div class="stage">
+        <div class="dock is-interrupted warn">
+          <div class="d-top">
+            <span class="d-glyph warn">断</span>
+            <span class="d-title">暂停 / 终止控制</span>
+            <span class="d-basis">按计划 4 / 6</span>
+            <span class="d-meta">
+              <span class="d-state warn">已中断 · 可继续</span>
+              <span class="d-actions">
+                <span class="ctl go"><i class="ico play"></i>继续</span>
+                <span class="d-pct">62%</span>
+                <span class="d-ico"><i class="ico copy"></i></span>
+                <span class="d-ico"><i class="ico gear"></i></span>
+                <span class="d-ico"><i class="ico chev"></i></span>
+              </span>
+            </span>
+          </div>
+          <div class="d-track"><i style="width:62%"></i></div>
+          <div class="d-foot">
+            <span class="d-stages">
+              <span class="st done"><b>✓</b>理解需求</span>
+              <span class="st done"><b>✓</b>方案设计</span>
+              <span class="st cur">● 编写实现 <em>03:12</em></span>
+              <span class="st">○ 运行验证</span>
+            </span>
+            <span class="d-note"><b>已中断</b> · 宿主重启后会话已恢复 · 无需输入命令，点「继续」接着做</span>
+          </div>
+        </div>
+        <div class="composer"><span>给 DeepSeek 发消息…</span><i>↑</i></div>
+      </div>
+      <p class="annot"><b>重启后无需在会话里发命令：</b>插件不落盘自有状态，直接从事件推导出「已中断」；点击后 Host 用 <code>resolveAgent(sessionId)</code> 按需恢复冷会话再投递一次续做。</p>
+    </div>
+
+    <!-- H feedback: pending + inline error -->
+    <div class="state">
+      <div class="state-head"><span class="tag"><i class="dot run"></i>H · 操作反馈：进行中 / 失败</span><span class="trig">收敛循环运行中（≤ 8s）· 或返回 not-quiescent / queue-not-empty</span></div>
+      <div class="stage">
+        <div class="dock is-running">
+          <div class="d-top">
+            <span class="d-glyph run">编</span>
+            <span class="d-title">暂停 / 终止控制</span>
+            <span class="d-basis">按计划 4 / 6</span>
+            <span class="d-meta">
+              <span class="d-state run">运行中</span>
+              <span class="d-eta">约 2 分钟</span>
+              <span class="d-actions">
+                <span class="ctl busy"><span class="spin"></span>暂停中…</span>
+                <span class="ctl stop off"><i class="ico stop"></i>终止</span>
+                <span class="d-pct">62%</span>
+                <span class="d-ico"><i class="ico copy"></i></span>
+                <span class="d-ico"><i class="ico gear"></i></span>
+                <span class="d-ico"><i class="ico chev"></i></span>
+              </span>
+            </span>
+          </div>
+          <div class="d-track"><i style="width:62%"></i></div>
+          <div class="d-foot">
+            <span class="d-stages">
+              <span class="st done"><b>✓</b>理解需求</span>
+              <span class="st done"><b>✓</b>方案设计</span>
+              <span class="st cur">● 编写实现 <em>03:12</em></span>
+              <span class="st">○ 运行验证</span>
+            </span>
+            <span class="d-note">正在停止当前回合与 1 个子任务…</span>
+          </div>
+          <div class="ctl-err"><span>!</span><span><b>未能完全停止：</b><span class="mono">not-quiescent</span> 有子智能体未响应中止，请稍后再点「终止」。按钮恢复可点，不假装成功。</span></div>
+        </div>
+        <div class="composer"><span>给 DeepSeek 发消息…</span><i>↑</i></div>
+      </div>
+      <p class="annot"><b>进行中：</b>同组按钮全部禁用，主操作位换成 spinner + 「暂停中… / 终止中… / 继续中… / 重试中…」；成功后立即 <code>refresh()</code> 一次 <code>/live</code>，不等 1s tick。<b>失败：</b>dock 内联一条 <code>.pd-dock-ctl-err</code>，3 秒后消失，下次成功清除。</p>
+    </div>
+
+  </div>
+
+  <h3 class="sub-h">轮末提示条 · TurnEndTail<span>conversation.chat.turnTail · 与进度条共用同一份诊断数据（live.diagnosis）</span></h3>
+  <div class="tails">
+    <div class="tail err">
+      <span class="tail-glyph">✕</span>
+      <div class="tail-main">
+        <div class="tail-title">本轮任务出错 · 提供方限流 <span class="code">RATE_LIMIT</span></div>
+        <div class="tail-line"><b>原因</b>　提供方返回 429，请求频率超过限额（rate limit exceeded）</div>
+        <div class="tail-line"><b>结论</b>　<span class="good">可重试</span> —— 已完成的步骤保留，从失败的那一步接着做</div>
+      </div>
+      <div class="tail-btns"><span class="ctl go on-light"><i class="ico retry"></i>重试并继续</span></div>
+    </div>
+    <div class="tail err">
+      <span class="tail-glyph">✕</span>
+      <div class="tail-main">
+        <div class="tail-title">本轮任务出错 · 上下文超限 <span class="code">CONTEXT_WINDOW_EXCEEDED</span></div>
+        <div class="tail-line"><b>原因</b>　本轮对话已超过当前模型的上下文窗口</div>
+        <div class="tail-line"><b>结论</b>　<span class="bad">原样重试无效</span> —— 请压缩上下文或新开会话后再点「继续」；已完成的改动保留在工作区</div>
+      </div>
+      <div class="tail-btns"><span class="ctl go on-light"><i class="ico play"></i>继续</span></div>
+    </div>
+    <div class="tail warn">
+      <span class="tail-glyph">❚❚</span>
+      <div class="tail-main">
+        <div class="tail-title">本轮已暂停</div>
+        <div class="tail-line">你暂停了本轮生成；已完成的步骤与待发消息都保留着，点「继续」从中断处接着做。</div>
+      </div>
+      <div class="tail-btns"><span class="ctl go on-light"><i class="ico play"></i>继续</span></div>
+    </div>
+    <div class="tail mut">
+      <span class="tail-glyph">↻</span>
+      <div class="tail-main">
+        <div class="tail-title">本轮已中断 · 宿主已重启</div>
+        <div class="tail-line">会话已恢复；无需在输入框输入任何命令，点「继续」接着做。</div>
+      </div>
+      <div class="tail-btns"><span class="ctl go on-light"><i class="ico play"></i>继续</span></div>
+    </div>
+    <div class="tail">
+      <span class="tail-glyph">✓</span>
+      <div class="tail-main">
+        <div class="tail-title">本轮已交付</div>
+        <div class="tail-line">接着回复即可开始下一轮。</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 02 STATE MACHINE ================= -->
+<section>
+  <div class="sec-h">
+    <span class="idx">02</span><h2>交互状态机</h2>
+    <span class="sec-note">状态全部从会话事件推导，不落盘插件自有状态 · 箭头 = 用户动作或宿主事件</span>
+  </div>
+  <div class="diagram">
+    <svg viewBox="0 0 1400 540" role="img" aria-label="暂停、终止、继续的状态机">
+      <defs>
+        <marker id="ah-s" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker>
+        <marker id="ah-w" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#d97706"/></marker>
+        <marker id="ah-e" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#dc2626"/></marker>
+        <marker id="ah-g" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#15803d"/></marker>
+        <marker id="ah-b" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2563eb"/></marker>
+      </defs>
+
+      <!-- group -->
+      <rect x="676" y="22" width="332" height="452" rx="18" fill="rgba(37,99,235,.028)" stroke="#c7d2fe" stroke-width="1.3" stroke-dasharray="5 5"/>
+      <text x="680" y="14" font-size="12.5" font-weight="600" fill="#4338ca" font-family="Segoe UI, Microsoft YaHei UI, sans-serif">可继续状态 · 点「继续」回到运行中</text>
+
+      <!-- R -->
+      <rect x="56" y="206" width="208" height="88" rx="16" fill="#EFF6FF" stroke="#2563eb" stroke-width="1.6"/>
+      <circle cx="82" cy="236" r="5" fill="#2563eb"/>
+      <text x="96" y="242" font-size="17" font-weight="700" fill="#0f1b2d" font-family="Segoe UI, Microsoft YaHei UI, sans-serif">运行中 running</text>
+      <text x="80" y="268" font-size="12.5" fill="#64748b" font-family="Segoe UI, Microsoft YaHei UI, sans-serif">生成 / 工具执行中</text>
+
+      <!-- P -->
+      <rect x="704" y="34" width="276" height="84" rx="14" fill="#FFFBEB" stroke="#d97706" stroke-width="1.5"/>
+      <circle cx="728" cy="62" r="4.5" fill="#d97706"/>
+      <text x="740" y="67" font-size="16" font-weight="700" fill="#0f1b2d" font-family="Segoe UI, Microsoft YaHei UI, sans-serif">已暂停 paused</text>
+      <text x="726" y="96" font-size="12" fill="#64748b" font-family="Segoe UI, Microsoft YaHei UI, sans-serif">aborted(user) · 队列保留</text>
+
+      <!-- T -->
+      <rect x="704" y="142" width="276" height="84" rx="14" fill="#F8FAFC" stroke="#64748b" stroke-width="1.5"/>
+      <circle cx="728" cy="170" r="4.5" fill="#64748b"/>
+      <text x="740" y="175" font-size="16" font-weight="700" fill="#0f1b2d" font-family="Segoe UI, Microsoft YaHei UI, sans-serif">已终止 terminated</text>
+      <text x="726" y="204" font-size="12" fill="#64748b" font-family="Segoe UI, Microsoft YaHei UI, sans-serif">aborted(user) · 队列已清空 · 目标暂停</text>
+
+      <!-- F -->
+      <rect x="704" y="250" width="276" height="84" rx="14" fill="#FEF2F2" stroke="#dc2626" stroke-width="1.5"/>
+      <circle cx="728" cy="278" r="4.5" fill="#dc2626"/>
+      <text x="740" y="283" font-size="16" font-weight="700" fill="#0f1b2d" font-family="Segoe UI, Microsoft YaHei UI, sans-serif">出错 / 截断</text>
+      <text x="726" y="312" font-size="12" fill="#64748b" font-family="Segoe UI, Microsoft YaHei UI, sans-serif">error / max-tokens · 见诊断块</text>
+
+      <!-- I -->
+      <rect x="704" y="358" width="276" height="84" rx="14" fill="#FFFBEB" stroke="#d97706" stroke-width="1.5"/>
+      <circle cx="728" cy="386" r="4.5" fill="#d97706"/>
+      <text x="740" y="391" font-size="16" font-weight="700" fill="#0f1b2d" font-family="Segoe UI, Microsoft YaHei UI, sans-serif">已中断 interrupted</text>
+      <text x="726" y="420" font-size="12" fill="#64748b" font-family="Segoe UI, Microsoft YaHei UI, sans-serif">宿主重启 · disposed / interrupted</text>
+
+      <!-- edges -->
+      <path d="M264,250 C 420,250 520,76 704,76" fill="none" stroke="#d97706" stroke-width="1.8" marker-end="url(#ah-w)"/>
+      <path d="M264,250 H704" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#ah-s)"/>
+      <path d="M264,250 C 420,250 520,292 704,292" fill="none" stroke="#dc2626" stroke-width="1.8" marker-end="url(#ah-e)"/>
+      <path d="M264,250 C 420,250 520,400 704,400" fill="none" stroke="#d97706" stroke-width="1.8" marker-end="url(#ah-w)"/>
+      <path d="M842,474 V504 H152 V296" fill="none" stroke="#15803d" stroke-width="1.8" marker-end="url(#ah-g)"/>
+
+      <!-- labels -->
+      <g font-family="Segoe UI, Microsoft YaHei UI, sans-serif" font-size="12.5" font-weight="600" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">
+        <text x="292" y="132" fill="#b45309">暂停 · 收敛算法（队列须为空）</text>
+        <text x="300" y="241" fill="#334155">终止 · 清空队列</text>
+        <text x="292" y="396" fill="#b91c1c">出错 error / 截断 max-tokens</text>
+        <text x="292" y="474" fill="#b45309">宿主重启 · disposed / interrupted</text>
+        <text x="366" y="497" fill="#15803d">继续 · 判定顺序（§03）· 一次点击恰好一次续做</text>
+      </g>
+      <text x="60" y="338" font-size="11.5" fill="#64748b" font-family="Segoe UI, Microsoft YaHei UI, sans-serif">本轮完成且无未完工作 → 已交付 / 已结束</text>
+      <text x="60" y="356" font-size="11.5" fill="#64748b" font-family="Segoe UI, Microsoft YaHei UI, sans-serif">（终态 · 不显示「继续」）</text>
+    </svg>
+    <div class="diagram-cap">
+      <div><b>暂停</b>　收敛到 idle 且队列 0 条；队列非空时前置返回 <code>409 queue-not-empty</code>，不先取消。</div>
+      <div><b>终止</b>　与暂停同一收敛循环，唯一区别是 <code>keepInbox:false</code> 整队清空。</div>
+      <div><b>继续</b>　paused / terminated / failed / truncated / interrupted 均可；<code>delivered / ended</code> 不显示。</div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 03 SEQUENCE ================= -->
+<section>
+  <div class="sec-h">
+    <span class="idx">03</span><h2>暂停 / 终止：Host 收敛时序</h2>
+    <span class="sec-note">每会话互斥锁 · 最多 6 轮 / 8 秒 · 只调用宿主公开服务，不 monkey-patch、不直接写会话日志</span>
+  </div>
+  <div class="seq">
+    <div class="seq-row"><span class="sn">01</span><span class="actor a-dock">Dock → Host</span><span class="stext"><code>POST /control</code> { sessionId, action: 'pause' | 'terminate' } —— 沿用宿主鉴权，校验 owner / POST / JSON ≤ 4KB</span></div>
+    <div class="seq-row"><span class="sn">02</span><span class="actor a-host">Host</span><span class="stext">按 <code>sessionId</code> 加互斥锁：同 action 并发复用同一 Promise，异 action 返回 <code>409 pending</code></span></div>
+    <div class="loop">
+      <div class="loop-tag">收敛循环 <em>round ≤ 6</em><em>deadline = 8s</em>每轮都从真实状态重新判断，而不是信任上一次调用</div>
+      <div class="seq-row"><span class="sn">03</span><span class="actor a-svc">服务 · goals</span><span class="stext"><code>goals.pause(agent, { id, revision })</code> —— 先阻断「idle 后自动排下一轮」</span></div>
+      <div class="seq-row"><span class="sn">04</span><span class="actor a-svc">服务 · subagents</span><span class="stext"><code>listDescendants(sessionId)</code> → 运行中后代按 <b>depth 倒序</b> <code>interrupt(id, { kind: 'user' })</code>（父回合 abort 不会传播到已启动的子智能体）</span></div>
+      <div class="seq-row"><span class="sn">05</span><span class="actor a-svc">服务 · agent</span><span class="stext">仅暂停：<code>agent.inbox.remove(id)</code> 清掉 <code>subagent-settled</code> / <code>agent-message</code> / <code>goal</code> 来源的残留唤醒消息（人工消息不动）</span></div>
+      <div class="seq-row"><span class="sn">06</span><span class="actor a-svc">服务 · agent</span><span class="stext"><code>agent.cancel({ kind: 'user' }, { keepInbox: action === 'pause' })</code> —— 终止时整队清空（空闲也清）</span></div>
+      <div class="seq-row"><span class="sn">07</span><span class="actor a-svc">服务 · agent</span><span class="stext"><code>await agent.whenIdle()</code>（限时）→ <b>300ms 宽限</b> → 复查 <code>agent.status</code> 与后代；未静止 → 回到 03 再来一轮</span></div>
+    </div>
+    <div class="seq-row"><span class="sn">08</span><span class="actor a-host">Host → Dock</span><span class="stext">200 <code>{ ok, state: 'paused' | 'terminated', report }</code> · 或 <code>409 { code: 'queue-not-empty' | 'resumed-by-queue' }</code> · 超时 <code>{ code: 'not-quiescent', report }</code>；解锁</span></div>
+    <div class="seq-row"><span class="sn">09</span><span class="actor a-ev">事件 → Dock</span><span class="stext"><code>turn/end</code> 落盘 → <code>/stream</code> 指纹变化 → 1s 内刷新状态、按钮与诊断；客户端在成功后还会立即 <code>refresh()</code> 一次 <code>/live</code></span></div>
+  </div>
+
+  <!-- continue routing -->
+  <div class="route">
+    <div class="route-h"><h3>继续：判定顺序</h3><span>点击「继续」后 Host 内的判定顺序 · 命中即返回 · 先分流再投递，保证一次点击恰好一次续做</span></div>
+    <div class="r-row"><span class="r-step">1</span><span class="r-cond">原生续跑待决策？<em>sessionAutoResume.watch → status === 'awaiting-decision'</em></span><span class="r-arrow">是</span><span class="r-out go"><code>sessionAutoResume.decide({ resume: [sessionId], dismiss: [], acknowledge: [] })</code> → 复用原生恢复；其内部对 running 会话直接跳过，天然防重</span></div>
+    <div class="r-row"><span class="r-step">2</span><span class="r-cond">会话已在运行？<em>resolveAgent(sessionId) → agent.status === 'running'</em></span><span class="r-arrow">是</span><span class="r-out"><code>already-running</code> · 不投递（冷会话已在此步按需恢复，无需先手动打开会话）</span></div>
+    <div class="r-row"><span class="r-step">3</span><span class="r-cond">队列里已有人工消息？<em>inbox.nextTurn ∪ inbox.nextStep</em></span><span class="r-arrow">是</span><span class="r-out"><code>queued-message</code> · 它自己会跑，不再追加一条续做</span></div>
+    <div class="r-row"><span class="r-step">4</span><span class="r-cond">目标处于暂停？<em>goals.get(agent).phase === 'paused'</em></span><span class="r-arrow">是</span><span class="r-out go"><code>goals.resume(agent, { id, revision })</code> → 目标驱动自己排下一轮；不再发文本，避免双发</span></div>
+    <div class="r-row"><span class="r-step">5</span><span class="r-cond">可重试失败？<em>先试空内容 prompt，捕获 NO_CONTINUABLE_FAILURE_OR_PENDING_INPUT 再兜底</em></span><span class="r-arrow">是</span><span class="r-out"><code>prompt({ requestId, mode: 'queue', content: [] })</code> → 原生重试失败的那一步（<code>via: native-retry</code>）；不硬编码错误码集合，宿主升级自动跟随</span></div>
+    <div class="r-row"><span class="r-step">6</span><span class="r-cond">兜底：文本续做<em>CONTINUE_TEXT · source.kind = 'user'</em></span><span class="r-arrow dim">否</span><span class="r-out last"><code>prompt({ requestId, mode: 'queue', content: [{ type: 'text', text: CONTINUE_TEXT }] })</code> → <code>via: text-continue</code>；requestId 由 (sessionId, 最后事件 seq) 确定性生成，重复点击被 <code>hasPromptRequest</code> 去重</span></div>
+  </div>
+</section>
+
+<!-- ================= 04 SPEC ================= -->
+<section>
+  <div class="sec-h">
+    <span class="idx">04</span><h2>控件规格与文案</h2>
+    <span class="sec-note">尺寸与间距沿用现有 24px 操作区节奏 · 只新增前缀为 <code>pd-ctl-*</code> / <code>pd-dock-diag</code> 的类名</span>
+  </div>
+  <div class="spec-grid">
+    <div class="spec-card">
+      <h4>按钮解剖（pd-dock-actions）</h4>
+      <div class="anatomy">
+        <span class="grp"><span class="ctl pause"><i class="ico pause"></i>暂停</span><span class="ctl stop"><i class="ico stop"></i>终止</span><span class="lbl">新增控制组</span></span>
+        <span class="rest">62%&nbsp; <i class="ico copy"></i>&nbsp;<i class="ico gear"></i>&nbsp;<i class="ico chev"></i></span>
+      </div>
+      <ul class="spec-list">
+        <li><b>尺寸</b>　高 24px · 圆角 7px · 字号 11.5px / 600 · 内边距 0 9px · 图标 11px · 组内间距 4px</li>
+        <li><b>位置</b>　<code>pd-dock-actions</code> 最左（百分比之前）；收起态仍显示；<code>:focus-visible</code> 2px accent 外环 + 1px offset</li>
+        <li><b>进行中</b>　同组按钮禁用，主操作位换成 spinner + 「暂停中… / 终止中… / 继续中… / 重试中…」</li>
+        <li><b>响应</b>　成功立即 <code>refresh()</code> 一次 <code>/live</code>；失败在 dock 内联 <code>pd-dock-ctl-err</code>，3 秒后消失，下次成功清除</li>
+      </ul>
+    </div>
+    <div class="spec-card">
+      <h4>按钮变体</h4>
+      <div class="variants">
+        <div class="var"><span class="ctl go"><i class="ico play"></i>继续</span><em>继续 / 重试并继续</em><small>实心 · --pd-ctl-bg / --pd-ctl-fg · via</small></div>
+        <div class="var"><span class="ctl pause"><i class="ico pause"></i>暂停</span><em>暂停</em><small>透明底 + --pd-line 描边 + --pd-text-2</small></div>
+        <div class="var"><span class="ctl stop"><i class="ico stop"></i>终止</span><em>终止</em><small>--pd-err 6% 底 + 32% 描边 + err 字</small></div>
+        <div class="var"><span class="ctl pause off"><i class="ico pause"></i>暂停</span><em>禁用（队列非空）</em><small>opacity .4 · 气泡说明原因 · 不发请求</small></div>
+        <div class="var"><span class="ctl busy"><span class="spin"></span>暂停中…</span><em>进行中</em><small>soft 底 + spinner · 同组禁用</small></div>
+      </div>
+      <ul class="spec-list" style="margin-top:9px">
+        <li><b>气泡文案</b>　暂停「暂停本轮生成，保留待发消息」· 终止「终止本轮并清空 N 条待发消息」· 继续「从断点继续，无需输入命令」· 重试并继续「重试失败的一步并继续」· 禁用「队列有 N 条待发消息，请用终止或等其发送完」</li>
+      </ul>
+    </div>
+    <div class="spec-card">
+      <h4>主按钮对比度（5 套皮肤）</h4>
+      <table class="contrast">
+        <thead><tr><th>皮肤</th><th>底色</th><th>字色</th><th>对比度</th></tr></thead>
+        <tbody>
+          <tr><td class="skin">auto 浅色</td><td><span class="sw"><i style="background:#2563eb"></i>#2563eb</span></td><td><span class="sw"><i style="background:#ffffff"></i>#ffffff</span></td><td class="ratio">5.2 : 1</td></tr>
+          <tr><td class="skin">ink</td><td><span class="sw"><i style="background:#6ea8ff"></i>#6ea8ff</span></td><td><span class="sw"><i style="background:#0b1526"></i>#0b1526</span></td><td class="ratio">7.6 : 1</td></tr>
+          <tr><td class="skin">paper</td><td><span class="sw"><i style="background:#2f6fed"></i>#2f6fed</span></td><td><span class="sw"><i style="background:#ffffff"></i>#ffffff</span></td><td class="ratio">4.5 : 1</td></tr>
+          <tr><td class="skin">forest</td><td><span class="sw"><i style="background:#46d39a"></i>#46d39a</span></td><td><span class="sw"><i style="background:#04241a"></i>#04241a</span></td><td class="ratio">8.7 : 1</td></tr>
+          <tr><td class="skin">dusk</td><td><span class="sw"><i style="background:#c49bff"></i>#c49bff</span></td><td><span class="sw"><i style="background:#1c0f33"></i>#1c0f33</span></td><td class="ratio">8.1 : 1</td></tr>
+        </tbody>
+      </table>
+      <ul class="spec-list" style="margin-top:9px">
+        <li>深色皮肤的主按钮改用<b>深字</b>：浅蓝底白字只有约 2.5–3.2:1，不达标。次按钮全部走 token，自动适配。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 05 SKINS + DEGRADE ================= -->
+<section>
+  <div class="sec-h">
+    <span class="idx">05</span><h2>皮肤适配与缺失服务降级</h2>
+    <span class="sec-note">4 套可选皮肤（另有 auto 跟随宿主）· 服务全部按存在性探测，缺谁降级谁</span>
+  </div>
+  <div class="skins">
+    <div class="skin-card">
+      <div class="dock warn" data-skin="ink">
+        <div class="d-top">
+          <span class="d-glyph warn">暂</span>
+          <span class="d-title">已暂停 · 可继续</span>
+          <span class="d-meta"><span class="d-actions"><span class="ctl go"><i class="ico play"></i>继续</span></span></span>
+        </div>
+      </div>
+      <div class="skin-cap"><b>ink</b><span>--acc #6ea8ff · --ctl-fg #0b1526</span></div>
+    </div>
+    <div class="skin-card">
+      <div class="dock warn" data-skin="paper">
+        <div class="d-top">
+          <span class="d-glyph warn">暂</span>
+          <span class="d-title">已暂停 · 可继续</span>
+          <span class="d-meta"><span class="d-actions"><span class="ctl go"><i class="ico play"></i>继续</span></span></span>
+        </div>
+      </div>
+      <div class="skin-cap"><b>paper</b><span>--acc #2f6fed · --ctl-fg #ffffff</span></div>
+    </div>
+    <div class="skin-card">
+      <div class="dock warn" data-skin="forest">
+        <div class="d-top">
+          <span class="d-glyph warn">暂</span>
+          <span class="d-title">已暂停 · 可继续</span>
+          <span class="d-meta"><span class="d-actions"><span class="ctl go"><i class="ico play"></i>继续</span></span></span>
+        </div>
+      </div>
+      <div class="skin-cap"><b>forest</b><span>--acc #46d39a · --ctl-fg #04241a</span></div>
+    </div>
+    <div class="skin-card">
+      <div class="dock warn" data-skin="dusk">
+        <div class="d-top">
+          <span class="d-glyph warn">暂</span>
+          <span class="d-title">已暂停 · 可继续</span>
+          <span class="d-meta"><span class="d-actions"><span class="ctl go"><i class="ico play"></i>继续</span></span></span>
+        </div>
+      </div>
+      <div class="skin-cap"><b>dusk</b><span>--acc #c49bff · --ctl-fg #1c0f33</span></div>
+    </div>
+  </div>
+  <p class="skin-note"><b>适配规则：</b>所有按钮只用 <code>--pd-accent / --pd-ok / --pd-warn / --pd-err / --pd-text* / --pd-line</code> 系列 token；新增 <code>--pd-ctl-bg / --pd-ctl-fg</code> 两个局部 token 专供实心主按钮，按皮肤覆盖。诊断块、内联错误、轮末提示条同样只用 token，不写死颜色。</p>
+
+  <table class="matrix" style="margin-top:14px">
+    <thead><tr><th style="width:190px">缺失 / 旧版服务</th><th>暂停 / 终止</th><th>继续</th><th>界面提示</th></tr></thead>
+    <tbody>
+      <tr><td><code>sessionController</code>（必需）</td><td class="no">控制按钮全部禁用</td><td class="no">不可用</td><td>「当前 DSH 版本不支持会话控制（缺少 sessionController）」；不抛异常</td></tr>
+      <tr><td><code>subagents</code></td><td>仍执行目标暂停、队列清理与根回合取消；<code>report.degraded += 'subagents-service-unavailable'</code></td><td class="ok">照常可用</td><td>「已暂停；但当前版本无法枚举子智能体，运行中的子智能体可能继续并稍后唤醒本会话」</td></tr>
+      <tr><td><code>goals</code></td><td>跳过目标暂停</td><td>不走 goal 分支，其余照常</td><td>「目标仍在，可能自动开启下一轮」</td></tr>
+      <tr><td><code>sessionAutoResume</code></td><td>无影响</td><td>跳过 ①，按「已中断」走文本续做</td><td>无额外提示；继续可用，只是不复用原生续跑</td></tr>
+      <tr><td><code>agents</code>（必需）</td><td class="no">控制按钮全部禁用</td><td class="no">不可用</td><td>同 sessionController 缺失</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  <div><b>设计图 r1</b> · 2026-12-27 · 依据 UPGRADE-PLAN-v0.4-STABILITY.md 与 DSH 0.3.0-rc.5 源码 · 本文件为设计稿，未改插件代码</div>
+  <div><b>评审通过后：</b>实现 0.4.0，并按再论证稿第 5 节的 20 条稳定性验收用例逐条核对</div>
+</footer>
+
+</div>
+</body>
+</html>
