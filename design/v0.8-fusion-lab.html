@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>DSH Session Progress · v0.8 Motion Fusion Lab</title>
+<style>
+@property --ang{syntax:'<angle>';inherits:false;initial-value:0deg}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{width:1440px;height:880px;overflow:hidden;background:
+  radial-gradient(900px 420px at 14% -8%,rgba(103,232,249,.13),transparent 60%),
+  radial-gradient(900px 460px at 88% 0%,rgba(167,139,250,.15),transparent 62%),
+  radial-gradient(700px 400px at 50% 112%,rgba(94,234,212,.08),transparent 60%),
+  #060a13;color:#e6edf7;font-family:"MiSans","HarmonyOS Sans SC","PingFang SC","Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;position:relative}
+body::before{content:'';position:absolute;inset:0;background-image:radial-gradient(rgba(148,163,184,.13) 1px,transparent 1px);background-size:26px 26px;mask-image:radial-gradient(ellipse 80% 70% at 50% 45%,#000 30%,transparent 78%);pointer-events:none}
+.hdr{width:1240px;position:relative;z-index:2}
+.hdr .eyebrow{font:600 12px/1 "JetBrains Mono",ui-monospace,Consolas,monospace;letter-spacing:.22em;color:#7dd3fc;display:flex;align-items:center;gap:12px}
+.hdr .eyebrow i{width:26px;height:1px;background:linear-gradient(90deg,#67e8f9,transparent);display:inline-block}
+.hdr .eyebrow em{font-style:normal;color:rgba(203,213,225,.55)}
+.hdr h1{margin:14px 0 8px;font-size:40px;line-height:1.12;font-weight:800;letter-spacing:.01em;
+  background:linear-gradient(92deg,#f8fbff 0%,#bae6fd 28%,#c4b5fd 55%,#f9a8d4 78%,#99f6e4 100%);background-clip:text;-webkit-background-clip:text;color:transparent}
+.hdr p{margin:0;font-size:14px;line-height:1.7;color:rgba(203,213,225,.72)}
+.hdr p b{color:#a5f3fc;font-weight:600}
+.hdr .tags{margin-left:auto;display:flex;gap:8px}
+.hdr .tags span{font:600 11px/1 "JetBrains Mono",ui-monospace,Consolas,monospace;letter-spacing:.08em;padding:7px 10px;border-radius:999px;border:1px solid rgba(148,163,184,.22);background:rgba(15,23,42,.55);color:#cbd5e1}
+.hdr .tags span.a{color:#67e8f9;border-color:rgba(103,232,249,.35)} .hdr .tags span.b{color:#a78bfa;border-color:rgba(167,139,250,.4)} .hdr .tags span.c{color:#5eead4;border-color:rgba(94,234,212,.38)}
+
+/* ── C · 液态金属外壳（可复用自 C 方向的 conic 流光边框 + 玻璃胶囊） ── */
+.dock{position:relative;width:1240px;padding:26px 32px 24px;border-radius:32px;z-index:2;
+  background:
+    radial-gradient(120% 200% at 8% -20%,rgba(186,230,253,.16),transparent 46%),
+    radial-gradient(120% 220% at 92% -12%,rgba(196,181,253,.15),transparent 50%),
+    linear-gradient(180deg,rgba(23,31,48,.93) 0%,rgba(11,16,28,.96) 55%,rgba(7,11,20,.97) 100%);
+  box-shadow:0 34px 90px rgba(0,0,0,.6),0 2px 0 rgba(255,255,255,.03) inset,0 -1px 0 rgba(255,255,255,.04) inset}
+.dock::before{content:'';position:absolute;inset:0;border-radius:inherit;padding:1.3px;pointer-events:none;
+  background:conic-gradient(from var(--ang),rgba(103,232,249,0) 0deg,rgba(103,232,249,.95) 38deg,rgba(129,140,248,.95) 84deg,rgba(244,114,182,.75) 122deg,rgba(255,255,255,0) 175deg,rgba(255,255,255,.06) 250deg,rgba(94,234,212,.85) 300deg,rgba(103,232,249,0) 360deg);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.dock::after{content:'';position:absolute;top:-60%;bottom:-60%;width:190px;left:var(--sheen,-400px);transform:rotate(16deg);
+  background:linear-gradient(100deg,transparent 0%,rgba(255,255,255,.055) 35%,rgba(224,242,254,.16) 50%,rgba(255,255,255,.055) 65%,transparent 100%);filter:blur(2px);pointer-events:none}
+.dock>.inner{position:relative;z-index:1}
+.r1{display:flex;align-items:flex-start;gap:18px}
+.who{font:600 11.5px/1 "JetBrains Mono",ui-monospace,Consolas,monospace;letter-spacing:.2em;color:rgba(148,163,184,.8)}
+.who b{color:#7dd3fc;font-weight:700}
+.title{margin-top:10px;font-size:27px;line-height:1.25;font-weight:750;letter-spacing:.01em;color:#f1f5f9;display:flex;align-items:center;gap:2px;min-height:34px}
+.title .cur{display:inline-block;width:2px;height:26px;margin-left:3px;background:#67e8f9;border-radius:1px;opacity:0}
+.title.typing .cur{opacity:1;animation:blink .7s steps(2,start) infinite}
+.state-pill{margin-left:14px;display:inline-flex;align-items:center;gap:7px;height:26px;padding:0 12px;border-radius:999px;font-size:12.5px;font-weight:700;letter-spacing:.06em;white-space:nowrap;align-self:center}
+.state-pill::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 10px currentColor}
+.state-pill.running{color:#67e8f9;background:rgba(103,232,249,.10);border:1px solid rgba(103,232,249,.32)}
+.state-pill.paused{color:#fbbf24;background:rgba(251,191,36,.10);border:1px solid rgba(251,191,36,.35)}
+.state-pill.error{color:#fb7185;background:rgba(251,113,133,.10);border:1px solid rgba(251,113,133,.38)}
+.state-pill.done{color:#5eead4;background:rgba(94,234,212,.10);border:1px solid rgba(94,234,212,.35)}
+.right{margin-left:auto;display:flex;align-items:center;gap:20px;padding-top:2px}
+.dots{position:relative;width:190px;height:46px;display:flex;align-items:center;justify-content:center}
+.dots canvas{width:190px;height:46px;display:block}
+.pct{font:800 54px/1 "JetBrains Mono",ui-monospace,Consolas,monospace;letter-spacing:-.03em;min-width:178px;text-align:right;
+  background:linear-gradient(180deg,#f8fbff 0%,#a5f3fc 46%,#818cf8 100%);background-clip:text;-webkit-background-clip:text;color:transparent;text-shadow:0 0 34px rgba(103,232,249,.22)}
+.pct.paused{background:linear-gradient(180deg,#fff7e6 0%,#fcd34d 55%,#f59e0b 100%);background-clip:text;-webkit-background-clip:text}
+.pct.error{background:linear-gradient(180deg,#ffe4e6 0%,#fb7185 55%,#f43f5e 100%);background-clip:text;-webkit-background-clip:text}
+.pct.done{background:linear-gradient(180deg,#f0fdfa 0%,#5eead4 52%,#22d3ee 100%);background-clip:text;-webkit-background-clip:text}
+.trackwrap{position:relative;margin:8px 0 4px;height:92px}
+.fx{width:1176px;height:92px;display:block}
+.captionrow{display:flex;justify-content:space-between;align-items:baseline;margin-top:-2px;padding:0 4px}
+.cap{font:600 10.5px/1 "JetBrains Mono",ui-monospace,Consolas,monospace;letter-spacing:.16em;color:rgba(148,163,184,.62)}
+.cap b{color:rgba(103,232,249,.85);font-weight:700}
+.cap.v{color:rgba(196,181,253,.78)}
+.diag{display:flex;align-items:center;gap:12px;height:44px;margin:10px 2px 0;padding:0 14px;border-radius:12px;
+  background:linear-gradient(90deg,rgba(251,113,133,.10),rgba(251,113,133,.03) 55%,transparent);border:1px solid rgba(251,113,133,.20);font-size:13.5px;color:#fecdd3;overflow:hidden;white-space:nowrap}
+.diag.off{visibility:hidden}
+.diag .chip{font:700 11px/1 "JetBrains Mono",ui-monospace,Consolas,monospace;letter-spacing:.08em;color:#fecdd3;background:rgba(251,113,133,.16);border:1px solid rgba(251,113,133,.35);padding:6px 8px;border-radius:7px}
+.diag .txt{overflow:hidden;text-overflow:ellipsis}
+.diag .txt b{color:#fda4af;font-weight:700}
+.diag .cur{display:inline-block;width:2px;height:15px;margin-left:2px;vertical-align:-2px;background:#fb7185;opacity:0}
+.diag.typing .cur{opacity:1;animation:blink .6s steps(2,start) infinite}
+.r3{display:flex;align-items:center;margin-top:14px;gap:14px}
+.meta{display:flex;gap:18px;align-items:center;font:500 12.5px/1 "JetBrains Mono",ui-monospace,Consolas,monospace;letter-spacing:.02em;color:rgba(148,163,184,.82)}
+.meta span{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.meta span::before{content:'';width:4px;height:4px;border-radius:50%;background:rgba(103,232,249,.7)}
+.meta span:first-child::before{display:none}
+.btns{margin-left:auto;display:flex;gap:10px;align-items:center}
+.btn{appearance:none;border:0;height:42px;padding:0 21px 0 17px;border-radius:999px;font:750 14px/1 "MiSans","HarmonyOS Sans SC","PingFang SC","Microsoft YaHei UI",system-ui,sans-serif;letter-spacing:.06em;display:inline-flex;align-items:center;gap:8px;cursor:pointer;white-space:nowrap;position:relative}
+.btn svg{width:15px;height:15px;fill:currentColor;flex:none}
+.btn.chrome{color:#0a1220;background:linear-gradient(180deg,#ffffff 0%,#e3edfb 34%,#b8c9e2 50%,#8ea2c1 52%,#c4d3ea 74%,#eaf2ff 100%);box-shadow:0 8px 22px rgba(125,211,252,.26),0 0 0 1px rgba(255,255,255,.35) inset,0 1px 0 #fff inset,0 -2px 4px rgba(15,23,42,.38) inset;text-shadow:0 1px 0 rgba(255,255,255,.55)}
+.btn.ghost{color:#cbd5e1;background:rgba(148,163,184,.09);box-shadow:0 0 0 1px rgba(148,163,184,.28) inset,0 1px 0 rgba(255,255,255,.07) inset}
+.btn.danger{color:#fda4af;background:linear-gradient(180deg,rgba(251,113,133,.16),rgba(251,113,133,.07));box-shadow:0 0 0 1px rgba(251,113,133,.36) inset,0 1px 0 rgba(255,255,255,.06) inset}
+.btn[disabled]{opacity:.52;filter:saturate(.6)}
+.btn .k{font:600 10.5px/1 "JetBrains Mono",ui-monospace,Consolas,monospace;opacity:.55;margin-left:2px}
+.foot{width:1240px;display:flex;justify-content:space-between;align-items:center;font:600 10.5px/1 "JetBrains Mono",ui-monospace,Consolas,monospace;letter-spacing:.16em;color:rgba(148,163,184,.55);z-index:2}
+.foot b{font-weight:700}
+.foot .a{color:#67e8f9}.foot .b{color:#a78bfa}.foot .c{color:#5eead4}
+@keyframes blink{to{visibility:hidden}}
+</style></head>
+<body>
+<div class="hdr">
+  <div class="eyebrow"><i></i>DSH · SESSION PROGRESS · v0.8 MOTION FUSION <em>/ 实拍页面帧</em><span class="tags"><span class="a">A 极光流</span><span class="b">B 点阵星云</span><span class="c">C 液态金属</span></span></div>
+  <h1>三种渲染语言，装进同一颗胶囊</h1>
+  <p><b>A 极光流</b> 负责「在动的进度」——多层叠光沿轨道推进、彗核拖尾、完成粒子；<b>B 点阵星云</b> 负责「在数的状态」——六簇星点对应六个阶段，诊断文字逐字落定；<b>C 液态金属</b> 负责「被摸到的控制」——玻璃胶囊、旋转流光边框、镀铬按钮。各司其职，不抢戏。</p>
+</div>
+
+<!-- C 外壳 -->
+<div class="dock" id="dock"><div class="inner">
+  <div class="r1">
+    <div>
+      <div class="who"><b>TURN 63</b> · SESSION PROGRESS · DOCK</div>
+      <div class="title" id="title"><span id="titleText"></span><span class="cur"></span></div>
+    </div>
+    <div class="right">
+      <div class="dots"><canvas id="dots" width="380" height="92"></canvas></div>
+      <div class="pct" id="pct">48%</div>
+    </div>
+  </div>
+  <div class="state-pill running" id="pill" style="position:absolute;left:0;top:0;display:none"></div>
+  <div class="trackwrap"><canvas class="fx" id="fx" width="2352" height="184"></canvas></div>
+  <div class="captionrow">
+    <span class="cap"><b>AURORA FLUX</b> — 多层叠光 · ADDITIVE LIGHT · 2D CANVAS</span>
+    <span class="cap v" id="capV">CONIC BORDER 0° · GLASS SHEEN · <b>CHROME CONTROLS</b></span>
+  </div>
+  <div class="diag off" id="diag"><span class="chip">RATE_LIMIT</span><span class="txt" id="diagText"></span><span class="cur"></span></div>
+  <div class="r3">
+    <div class="meta" id="meta"></div>
+    <div class="btns" id="btns"></div>
+  </div>
+</div></div>
+
+<div class="foot"><span><b class="a">A</b> · AURORA FLUX &nbsp;→&nbsp; PROGRESS TRACK + COMPLETION BURST</span><span><b class="b">B</b> · DOT-MATRIX NEBULA &nbsp;→&nbsp; STAGE NODES + DIAGNOSIS TYPEWRITER</span><span><b class="c">C</b> · LIQUID CHROME &nbsp;→&nbsp; SHELL + RIM LIGHT + SNAP BUTTONS</span></div>
+
+<script>
+(function(){
+'use strict';
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const easeOutCubic=(x)=>1-Math.pow(1-x,3);
+const FW=1176,FH=92,DW=190,DH=46;
+const fx=document.getElementById('fx'),dc=document.getElementById('dots');
+function setup(cv,w,h){cv.width=w*2;cv.height=h*2;const c=cv.getContext('2d');c.setTransform(2,0,0,2,0,0);return c;}
+const fc=setup(fx,FW,FH);const bc=setup(dc,DW,DH);
+const dock=document.getElementById('dock'),titleEl=document.getElementById('title'),titleText=document.getElementById('titleText'),pctEl=document.getElementById('pct'),pill=document.getElementById('pill'),diag=document.getElementById('diag'),diagText=document.getElementById('diagText'),metaEl=document.getElementById('meta'),btnsEl=document.getElementById('btns'),capV=document.getElementById('capV');
+
+const ICONS={
+ pause:'<svg viewBox="0 0 24 24"><rect x="6.5" y="5" width="3.6" height="14" rx="1.2"/><rect x="13.9" y="5" width="3.6" height="14" rx="1.2"/></svg>',
+ play:'<svg viewBox="0 0 24 24"><path d="M8 5.3v13.4a1.1 1.1 0 0 0 1.68.94l10.6-6.7a1.1 1.1 0 0 0 0-1.88L9.68 4.36A1.1 1.1 0 0 0 8 5.3z"/></svg>',
+ stop:'<svg viewBox="0 0 24 24"><rect x="6.2" y="6.2" width="11.6" height="11.6" rx="2.2"/></svg>',
+ retry:'<svg viewBox="0 0 24 24"><path d="M12.2 5a7 7 0 1 1-6.5 9.6l2.3-.85A4.55 4.55 0 1 0 9 8.95L11.1 11H4.2V4.1l2.3 2.3A6.98 6.98 0 0 1 12.2 5z"/></svg>',
+ check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.6l4.4 4.4L19 7.4"/></svg>'
+};
+const BUTTONS={
+ running:[{label:'暂停',kind:'chrome',icon:'pause',key:'⏸'},{label:'终止',kind:'danger',icon:'stop',key:'■'}],
+ paused:[{label:'继续',kind:'chrome',icon:'play',key:'▶'},{label:'终止',kind:'danger',icon:'stop',key:'■'}],
+ continue:[{label:'继续中…',kind:'chrome',icon:'play',disabled:true},{label:'终止',kind:'danger',icon:'stop',key:'■'}],
+ error:[{label:'重试并继续',kind:'chrome',icon:'retry',key:'↻'},{label:'终止',kind:'ghost',icon:'stop',disabled:true}],
+ done:[{label:'已完成',kind:'ghost',icon:'check',disabled:true}]
+};
+const META={
+ running:['已用 2:48','预计还需 1:12','上下文 61%'],
+ paused:['已暂停 0:09','输入队列已保留'],
+ continue:['已用 2:49','正在从断点恢复'],
+ error:['已用 2:52','阶段 4/6 中断'],
+ done:['总耗时 3:07','产出 3 个文件']
+};
+const DIAG_TEXT='供应商限流（429），本次请求未被受理。结论：可安全重试，已完成的步骤不会重复执行。';
+const STATE_PILL={running:['running','进行中'],paused:['paused','已暂停'],continue:['running','继续中'],error:['error','本轮出错'],done:['done','已交付']};
+const STATE_TITLE={
+ running:'正在实现阶段 4/6 · 写入控制模块',
+ paused:'已暂停 · 阶段 4/6 · 输入已保留，随时可继续',
+ continue:'继续中 · 从阶段 4/6 的断点恢复当前轮',
+ error:'本轮出错 · 阶段 4/6 中断',
+ done:'本轮已交付 · 6/6 阶段完成'
+};
+function pAt(state,t){
+ switch(state){
+  case 'running': return 0.34+0.18*clamp(t/2400,0,1);
+  case 'paused': return 0.52;
+  case 'continue': return 0.52+0.48*easeOutCubic(clamp(t/2400,0,1));
+  case 'error': return 0.78;
+  default: return 1;
+ }
+}
+function drawFx(t,p,state){
+ const c=fc;c.clearRect(0,0,FW,FH);
+ const x0=14,cy=FH/2,w=FW-28,h=9,r=4.5;
+ // dim glass groove
+ c.save();c.fillStyle='rgba(148,163,184,.10)';roundRect(c,x0,cy-h/2,w,h,r);c.fill();
+ c.strokeStyle='rgba(255,255,255,.07)';c.lineWidth=1;roundRect(c,x0+.5,cy-h/2+.5,w-1,h-1,r);c.stroke();c.restore();
+ // stage ticks
+ for(let i=1;i<6;i++){const tx=x0+w*i/6;c.fillStyle='rgba(226,232,240,.20)';c.fillRect(tx-1,cy-7,2,14);}
+ if(p<=0)return;
+ const L=w*p;
+ const hue=state==='paused'?[ 'rgba(251,191,36,','rgba(245,158,11,','rgba(253,224,71,','rgba(251,146,60,','rgba(254,240,138,']:state==='error'?['rgba(251,113,133,','rgba(244,63,94,','rgba(251,146,60,','rgba(225,29,72,','rgba(253,164,175,']:state==='done'?['rgba(94,234,212,','rgba(103,232,249,','rgba(125,211,252,','rgba(167,243,208,','rgba(240,253,250,']:['rgba(103,232,249,','rgba(96,165,250,','rgba(167,139,250,','rgba(244,114,182,','rgba(94,234,212,'];
+ const shift=(t*0.085)%(w*1.2);
+ c.save();c.globalCompositeOperation='lighter';c.lineCap='round';
+ for(let k=0;k<5;k++){
+   const g=c.createLinearGradient(x0-shift,0,x0-shift+w*1.25,0);
+   g.addColorStop(0,hue[k]+'0)');g.addColorStop(.16,hue[k]+'.9)');g.addColorStop(.34,hue[(k+1)%5]+'.92)');g.addColorStop(.52,hue[(k+2)%5]+'.88)');g.addColorStop(.7,hue[(k+3)%5]+'.82)');g.addColorStop(.86,hue[(k+4)%5]+'.78)');g.addColorStop(1,hue[k]+'0)');
+   c.strokeStyle=g;c.globalAlpha=[.22,.32,.46,.72,1][k];c.lineWidth=[26,15,9.5,5.5,2.4][k];c.shadowColor=hue[0]+'.5)';c.shadowBlur=[0,14,20,10,0][k];
+   c.setLineDash([L,99999]);c.beginPath();c.moveTo(x0,cy);c.lineTo(x0+w,cy);c.stroke();
+ }
+ c.restore();
+ const hx=x0+L;
+ // comet head
+ c.save();c.globalCompositeOperation='lighter';
+ const rg=c.createRadialGradient(hx,cy,0,hx,cy,52);rg.addColorStop(0,hue[0]+'0.85)');rg.addColorStop(.22,hue[0]+'0.42)');rg.addColorStop(.55,hue[1]+'0.16)');rg.addColorStop(1,hue[0]+'0)');
+ c.fillStyle=rg;c.beginPath();c.arc(hx,cy,52,0,6.2832);c.fill();
+ c.fillStyle='rgba(255,255,255,.96)';c.beginPath();c.arc(hx,cy,3.1,0,6.2832);c.fill();
+ // trailing sparks
+ for(let k=0;k<10;k++){
+   const back=((t*0.11+k*41)%96);const a=(1-back/96)*.85;
+   const yy=cy+Math.sin(k*1.9+t*0.004)* (3+(k%4)*2.2);
+   const xx=hx-back*1.05;
+   if(xx>x0+2){c.fillStyle=hue[k%5]+a.toFixed(3)+')';c.beginPath();c.arc(xx,yy,1.1+(k%3)*.5,0,6.2832);c.fill();}
+ }
+ c.restore();
+ // A's completion burst
+ if(state==='done' && t>=0){
+   const q=clamp(t/1100,0,1);if(q<1){
+     const cols=['rgba(103,232,249,','rgba(167,139,250,','rgba(244,114,182,','rgba(94,234,212,','rgba(255,255,255,'];
+     c.save();c.globalCompositeOperation='lighter';
+     for(let k=0;k<46;k++){
+       const ang=(k/46)*6.2832+(k%3)*.13;const sp=40+(k*37%90);
+       const dist=sp*easeOutCubic(q);const px=hx+Math.cos(ang)*dist*1.25;const py=cy+Math.sin(ang)*dist*.62;
+       const a=(1-q)*(.55+(k%4)*.12);
+       c.fillStyle=cols[k%5]+a.toFixed(3)+')';
+       c.beginPath();c.arc(px,py,1+(k%3)*.9,0,6.2832);c.fill();
+     }
+     c.restore();
+   }
+ }
+}
+function drawDots(t,litCount,state){
+ const c=bc;c.clearRect(0,0,DW,DH);
+ const cy=DH/2;const r=7.2;
+ for(let i=0;i<6;i++){
+   const cx=20+i*30;
+   const on=i<litCount;
+   const cur=i===litCount-1 && state!=='done';
+   const base=state==='done'?'94,234,212':state==='error'?(cur?'251,113,133':'148,163,184'):state==='paused'?'251,191,36':'103,232,249';
+   const pulse=cur?(0.72+0.28*Math.sin(t*0.006)):1;
+   for(let k=-1;k<6;k++){
+     let dx=0,dy=0;if(k>=0){const a=Math.PI/3*k;dx=Math.cos(a)*r;dy=Math.sin(a)*r;}
+     if(!on){c.fillStyle='rgba(148,163,184,.26)';c.beginPath();c.arc(cx+dx,cy+dy,1.55,0,6.2832);c.fill();}
+     else{c.save();c.shadowColor='rgba('+base+',.8)';c.shadowBlur=cur?9:5;c.fillStyle='rgba('+base+','+(pulse*(k===0?.98:.82)).toFixed(3)+')';c.beginPath();c.arc(cx+dx,cy+dy,k===0?2.35:1.9,0,6.2832);c.fill();c.restore();}
+   }
+ }
+}
+function roundRect(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();}
+function renderButtons(state){
+ const list=BUTTONS[state];btnsEl.innerHTML='';
+ for(const b of list){
+   const el=document.createElement('button');el.className='btn '+b.kind;el.type='button';if(b.disabled){el.disabled=true}
+   el.innerHTML=ICONS[b.icon]+'<span>'+b.label+'</span>';
+   el.dataset.act=state+':'+b.label;btnsEl.appendChild(el);
+ }
+}
+let lastKey='';
+window.__seek=function(state,t,lt){
+ t=Number(t)||0;lt=(lt===undefined||lt===null)?t:Number(lt);
+ if(!STATE_TITLE[state])state='running';
+ const p=clamp(pAt(state,t),0,1);
+ // C shell motion
+ dock.style.setProperty('--ang',((t*0.07)%360).toFixed(1)+'deg');
+ dock.style.setProperty('--sheen',(((t*0.42)%1700)-260).toFixed(1)+'px');
+ // title typewriter
+ const full=STATE_TITLE[state];const reveal=clamp(lt/820,0,1);const chars=Math.ceil(full.length*reveal);
+ titleText.textContent=full.slice(0,chars);titleEl.classList.toggle('typing',chars<full.length);
+ // pill
+ const sp=STATE_PILL[state];pill.className='state-pill '+sp[0];pill.textContent=sp[1];pill.style.display='none';
+ // percent
+ pctEl.textContent=Math.round(p*100)+'%';pctEl.className='pct '+state;
+ // diag
+ if(state==='error'){
+   diag.classList.remove('off');
+   const dr=clamp(lt/900,0,1);const dn=Math.ceil(DIAG_TEXT.length*dr);diagText.textContent=DIAG_TEXT.slice(0,dn);diag.classList.toggle('typing',dn<DIAG_TEXT.length);
+ }else{diag.classList.add('off');diag.classList.remove('typing');diagText.textContent='';}
+ // meta
+ metaEl.innerHTML=META[state].map((s)=>'<span>'+s+'</span>').join('');
+ // buttons
+ const key=state;if(key!==lastKey){renderButtons(state);lastKey=key;}
+ // canvases
+ const lit=state==='done'?6:4;
+ drawDots(t,lit,state);drawFx(t,p,state);
+ return {p,state};
+};
+window.__ready=true;
+const q=new URLSearchParams(location.search);
+window.__seek(q.get('state')||'running',q.get('t')||'1200',q.get('lt')||undefined);
+})();
+</script>
+</body></html>
