@@ -22,7 +22,7 @@
 | 担心工具连续失败、任务卡住或上下文过重 | **健康度雷达**按本轮真实信号给出 0–100 分与提醒条 |
 | 想复盘这一轮花了多少、干了多少 | **本轮遥测**展示 token、缓存命中、工具调用与失败率、步骤数、代码改动量与轮次节奏 |
 | 想把进展发给同事或留档 | **轮末提示条**在每轮结束时给出小结；**一键复制进展摘要**输出纯文本 |
-| 嫌进度条占地方，或与 DSH 原生任务面板重复 | 点标题/箭头**收成单行**；可逆接管原生任务清单；5 套主题、7 个显示开关 |
+| 嫌进度条占地方，或与 DSH 原生任务面板重复 | 点标题/箭头**收成单行**；可逆接管原生任务清单；8 套主题（含三套动效皮肤）、7 个显示开关 |
 
 ## 功能一览
 
@@ -42,7 +42,7 @@
 - **子智能体逐个进度**：增量扫描会话日志，合并本轮直接子智能体的状态、阶段、进度与剩余用时，并计入父会话 ETA。
 - **SSE 实时推送**：`/stream` 推送变化，断开或不可用时自动回退 `/live` 轮询。
 - **一键复制进展摘要**：把标题、状态、百分比、ETA、清单、遥测、健康提醒与子智能体拼成纯文本复制。
-- **外观与偏好**：**5 套主题**（跟随 DSH / 墨蓝 / 暖纸 / 松林 / 暮霞）与 **7 个显示开关**（ETA、复杂度、节点时间、子智能体、遥测、健康信号、接管任务清单），另有收起状态；偏好保存在浏览器 `localStorage`。
+- **外观与偏好**：**8 套主题**——跟随 DSH / 墨蓝 / 暖纸 / 松林 / 暮霞，以及三套独立动效皮肤：**极光流 `aurora`**（边缘极光旋转 + 进度轨流动光带 + 画面渲染的极光幕布与星点）、**点阵星云 `matrix`**（点阵闪耀进度轨 + 实时点阵星云画布，暗色发光 / 浅色点彩自动适配）、**液态金属 `chrome`**（金属扫光边框 + 标题与进度填充的流光渐变，纯 CSS 零画布）——与 **7 个显示开关**（ETA、复杂度、节点时间、子智能体、遥测、健康信号、接管任务清单），另有收起状态；偏好保存在浏览器 `localStorage`。三套动效皮肤同样显示暂停/终止/继续按钮与错误诊断块，不隐藏控制与无障碍语义，并在 `prefers-reduced-motion` 下停用画布与装饰动画。可编辑预览见 `design/preview/v0.5-skins-preview.html`，实拍图见 `design/v0.5-skins-preview.png`。
 
 ### 会话插件附带内容
 
@@ -53,7 +53,7 @@
 | 对话页 Web 客户端 | `dsh-session-progress/client.js` | 挂载进度条与轮末提示条两个 UI 组件，包含主题、设置、折叠、复制与 SSE/轮询 |
 | 插件声明与 Bundle 注册 | `dsh-session-progress/package.json`、`cordis.patch.yml` | npm 元数据、DSH 客户端入口声明与 profile bundle 注册补丁 |
 | 图标 | `dsh-session-progress/icon.svg` | 插件图标（内联 SVG，无外部资源） |
-| 测试与 CI | `dsh-session-progress/tests/`、`.github/workflows/ci.yml` | 69 项单测（Node 内置测试运行器；activity 27 / live 5 / dock 21 / control 16），GitHub Actions 在 Node 22 与 24 上运行语法检查与 `npm test` |
+| 测试与 CI | `dsh-session-progress/tests/`、`.github/workflows/ci.yml` | 71 项单测（Node 内置测试运行器；activity 27 / live 5 / dock 23 / control 16），GitHub Actions 在 Node 22 与 24 上运行语法检查与 `npm test` |
 | 文档 | `README.md`、`DESIGN.md`、`CHANGELOG.md`、`CONTRIBUTING.md`、`SECURITY.md` | 安装使用、详细设计、版本记录、贡献与安全说明 |
 
 ### 它不会做什么（边界与模型体验）
@@ -131,7 +131,7 @@ npm test          # 等价于 node --test tests/activity.test.mjs tests/live.tes
 node --check client.js && node --check index.js && node --check shared/activity.js
 ```
 
-测试使用 Node 内置测试运行器与假 React / 假 HTTP / 临时目录会话日志，不需要真实浏览器或真实会话。当前共 **69 项**（activity 27、live 5、dock 21、control 16）。
+测试使用 Node 内置测试运行器与假 React / 假 HTTP / 临时目录会话日志，不需要真实浏览器或真实会话。当前共 **71 项**（activity 27、live 5、dock 23、control 16）。
 
 修改源码后的生效方式：
 
@@ -144,7 +144,7 @@ node --check client.js && node --check index.js && node --check shared/activity.
 
 | 偏好键 | 默认值 | 说明 |
 | --- | --- | --- |
-| `theme` | `auto` | 主题：`auto` / `ink` / `paper` / `forest` / `dusk` |
+| `theme` | `auto` | 主题：`auto` / `ink` / `paper` / `forest` / `dusk`，动效皮肤 `aurora` / `matrix` / `chrome` |
 | `showEta` | `true` | 预计完成时刻 |
 | `showComplexity` | `true` | 任务复杂度 |
 | `showNodeTimes` | `true` | 节点时间 |

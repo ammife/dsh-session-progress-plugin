@@ -14,11 +14,37 @@ const CLIENT_SRC = readFileSync(join(here, '..', 'client.js'), 'utf8')
 /** 假 React：支持 createElement / useState / useRef / useEffect 的最小 hook 运行时。 */
 function createRuntime() {
   let ctx = null
+  // 画布记录器：只有动效皮肤渲染 <canvas ref> 时才会被创建；记录 2D 绘制调用，供测试断言真的画了东西。
+  const canvasState = { calls: [], canvases: [] }
+  function makeFakeCanvas() {
+    const g = { addColorStop() {} }
+    const c = {
+      fillStyle: '', strokeStyle: '', lineWidth: 1, globalCompositeOperation: 'source-over',
+      clearRect() { canvasState.calls.push('clearRect') },
+      save() { canvasState.calls.push('save') },
+      restore() { canvasState.calls.push('restore') },
+      fillRect() { canvasState.calls.push('fillRect') },
+      beginPath() {}, moveTo() {}, lineTo() {}, closePath() {},
+      fill() { canvasState.calls.push('fill') },
+      stroke() { canvasState.calls.push('stroke') },
+      createLinearGradient() { canvasState.calls.push('linear'); return g },
+      createRadialGradient() { canvasState.calls.push('radial'); return g },
+      setTransform() { canvasState.calls.push('setTransform') }
+    }
+    const canvas = {
+      width: 0, height: 0, clientWidth: 720, clientHeight: 132,
+      getBoundingClientRect() { return { width: 720, height: 132, left: 0, top: 0 } },
+      getContext(kind) { return kind === '2d' ? c : null }
+    }
+    canvasState.canvases.push(canvas)
+    return canvas
+  }
   const React = {
     createElement(type, props, ...children) {
       const p = Object.assign({}, props || {})
       if (children.length === 1) p.children = children[0]
       else if (children.length > 1) p.children = children
+      if (type === 'canvas' && p.ref && typeof p.ref === 'object') p.ref.current = makeFakeCanvas()
       return { type, props: p, children }
     },
     useState(initial) {
@@ -42,7 +68,7 @@ function createRuntime() {
       rt.pending.push({ i, fn, deps })
     }
   }
-  return { React, bind(next) { ctx = next } }
+  return { React, canvasState, bind(next) { ctx = next } }
 }
 
 function mount(kit, component, props) {
@@ -1307,5 +1333,149 @@ test('轮末提示条：失败轮显示错误码、原因与结论，「重试�
     assert.equal(textOf(btn), '继续')
   } finally {
     rt2.unmount()
+  }
+})
+
+test('三套动效皮肤：极光流 / 点阵星云 / 液态金属可在设置里切换并持久化，各自渲染画布或纯 CSS 外观', async () => {
+  const storage = memoryStorage()
+  const server = makeServer({
+    live: { state: 'running', stateLabel: '进行中', percent: 46, phase: 'coding', phaseLabel: '编码实现中', turnNo: 2, todoDone: 1, todoTotal: 3, todoNow: '写皮肤测试' }
+  })
+  const first = loadPlugin(server.fetchImpl, undefined, storage)
+  const dock = first.registrations['conversation.input.dock']
+  const rt = mount(first.kit, dock.comp, { sessionId: 'sid-skin' })
+  await flush()
+  try {
+    assert.equal(rt.tree.props['data-pd-theme'], 'auto', '默认仍是跟随 DSH')
+    assert.equal(find(rt.tree, (n) => n.type === 'canvas'), null, '默认皮肤不创建画布')
+    find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-gear').props.onClick({})
+    await flush()
+    const labels = { aurora: '极光流', matrix: '点阵星云', chrome: '液态金属' }
+    for (const key of Object.keys(labels)) {
+      const btn = find(rt.tree, (n) => n.props && n.props['data-theme'] === key)
+      assert.ok(btn, '设置面板应提供皮肤 ' + key)
+      assert.match(textOf(btn), new RegExp(labels[key]))
+    }
+
+    // A 极光流：data-pd-theme=aurora，出现 aria-hidden 的 aurora 画布，并真的调用了 2D 绘制（光晕/波带/描边）
+    find(rt.tree, (n) => n.props && n.props['data-theme'] === 'aurora').props.onClick({})
+    await flush()
+    assert.equal(rt.tree.props['data-pd-theme'], 'aurora')
+    let canvas = find(rt.tree, (n) => n.type === 'canvas')
+    assert.ok(canvas, '极光流皮肤应渲染画布')
+    assert.equal(canvas.props.className, 'pd-dock-fx pd-dock-fx-aurora')
+    assert.equal(canvas.props['aria-hidden'], 'true', '装饰画布必须对无障碍隐藏')
+    assert.equal(first.kit.canvasState.canvases.length, 1)
+    assert.ok(first.kit.canvasState.canvases[0].width > 0 && first.kit.canvasState.canvases[0].height > 0, '画布按测量尺寸初始化')
+    assert.ok(first.kit.canvasState.calls.includes('clearRect'), '启动时先清屏')
+    assert.ok(first.kit.canvasState.calls.includes('radial'), '极光流画弥散光晕')
+    assert.ok(first.kit.canvasState.calls.includes('linear'), '极光流画渐变波带')
+    assert.ok(first.kit.canvasState.calls.filter((c) => c === 'stroke').length >= 3, '三条波带各有一条波峰描边')
+
+    // B 点阵星云：同一挂载点换成 matrix 画布，开始画点阵（大量 fillRect）
+    find(rt.tree, (n) => n.props && n.props['data-theme'] === 'matrix').props.onClick({})
+    await flush()
+    assert.equal(rt.tree.props['data-pd-theme'], 'matrix')
+    canvas = find(rt.tree, (n) => n.type === 'canvas')
+    assert.ok(canvas)
+    assert.equal(canvas.props.className, 'pd-dock-fx pd-dock-fx-matrix')
+    assert.equal(first.kit.canvasState.canvases.length, 2)
+    const rectCount = first.kit.canvasState.calls.filter((c) => c === 'fillRect').length
+    assert.ok(rectCount > 100, '点阵星云绘制了大量点阵单元（实际 ' + rectCount + ' 次 fillRect）')
+
+    // C 液态金属：纯 CSS 皮肤，不创建画布
+    find(rt.tree, (n) => n.props && n.props['data-theme'] === 'chrome').props.onClick({})
+    await flush()
+    assert.equal(rt.tree.props['data-pd-theme'], 'chrome')
+    assert.equal(find(rt.tree, (n) => n.type === 'canvas'), null, '液态金属靠 CSS 渐变/扫光实现，不创建画布')
+    assert.equal(first.kit.canvasState.canvases.length, 2)
+    assert.equal(JSON.parse(storage.data['dsh-session-progress:prefs:v1']).theme, 'chrome', '皮肤选择写入偏好')
+  } finally {
+    rt.unmount()
+  }
+  // 样式表随插件注入：三套皮肤的选择器与减少动效保护都在
+  const css = first.createdStyles.map((el) => el.textContent).join('\n')
+  assert.match(css, /\.pd-dock\[data-pd-theme="aurora"\] \.pd-dock-bar\{/)
+  assert.match(css, /\.pd-dock\[data-pd-theme="matrix"\] \.pd-dock-bar\{/)
+  assert.match(css, /\.pd-dock\[data-pd-theme="chrome"\] \.pd-dock-bar\{/)
+  assert.match(css, /@keyframes pd-aurora-spin/)
+  assert.match(css, /@keyframes pd-chrome-sweep/)
+  assert.match(css, /\.pd-dock-bar > \.pd-dock-fx\{position:absolute/)
+  assert.match(css, /prefers-reduced-motion: reduce\)\{[\s\S]*pd-dock\[data-pd-theme="aurora"\] \.pd-dock-bar/)
+  // 重新加载插件（刷新页面）：上次选的液态金属皮肤保留
+  const second = loadPlugin(server.fetchImpl, undefined, storage)
+  const rt2 = mount(second.kit, second.registrations['conversation.input.dock'].comp, { sessionId: 'sid-skin' })
+  await flush()
+  try {
+    assert.equal(rt2.tree.props['data-pd-theme'], 'chrome', '刷新后仍是液态金属皮肤')
+    assert.equal(find(rt2.tree, (n) => n.type === 'canvas'), null)
+  } finally {
+    rt2.unmount()
+  }
+  // 旧偏好（含未知主题键）回退 auto 并正常渲染
+  const legacy = memoryStorage()
+  legacy.setItem('dsh-session-progress:prefs:v1', JSON.stringify({ theme: 'neon-unknown', showEta: true }))
+  const third = loadPlugin(server.fetchImpl, undefined, legacy)
+  const rt3 = mount(third.kit, third.registrations['conversation.input.dock'].comp, { sessionId: 'sid-skin' })
+  await flush()
+  try {
+    assert.equal(rt3.tree.props['data-pd-theme'], 'auto', '未知主题键回退跟随 DSH')
+  } finally {
+    rt3.unmount()
+  }
+})
+
+test('三套动效皮肤不劫持控制与无障碍：画布 aria-hidden、控制按钮与诊断块原样渲染，暂停态可一键继续', async () => {
+  const storage = memoryStorage()
+  storage.setItem('dsh-session-progress:prefs:v1', JSON.stringify({ theme: 'aurora' }))
+  const calls = []
+  const live = {
+    state: 'stopped', stateLabel: '已暂停', percent: 62, turnNo: 3, todoDone: 2, todoTotal: 3,
+    diagnosis: { kind: 'interrupted', code: 'PAUSED_BY_USER', retryable: false, title: '已暂停', cause: '用户在进度条上点了暂停', conclusion: '会话已停住，可从断点继续', verdict: '可继续' },
+    control: { available: true, canControl: true, canPause: false, canTerminate: true, canContinue: true, pendingHuman: 0 }
+  }
+  const server = makeServer({ live })
+  const wrapFetch = (url, o = {}) => {
+    calls.push({ url, method: o.method || 'GET', body: o.body })
+    if (url.includes('/control')) return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, action: 'terminate' }) })
+    if ((o.method || 'GET') === 'GET' && url.includes('/plugins/dsh-session-progress/live')) {
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, sessionId: 'sid-skin-ctl', title: '皮肤控制会话', live: JSON.parse(JSON.stringify(live)), control: JSON.parse(JSON.stringify(live.control)) }) })
+    }
+    return server.fetchImpl(url, o)
+  }
+  const { registrations, kit } = loadPlugin(wrapFetch, undefined, storage)
+  const dock = registrations['conversation.input.dock']
+  const rt = mount(kit, dock.comp, { sessionId: 'sid-skin-ctl' })
+  await flush()
+  try {
+    assert.equal(rt.tree.props['data-pd-theme'], 'aurora')
+    assert.equal(rt.tree.props['data-state'], 'stopped')
+    assert.equal(rt.tree.props['data-session'], 'sid-skin-ctl')
+    const bar = find(rt.tree, (n) => n.props && n.props.role === 'group' && n.props['aria-label'] === '会话进度')
+    assert.ok(bar, '画布不影响卡片 role/aria-label')
+    const canvas = find(rt.tree, (n) => n.type === 'canvas')
+    assert.equal(canvas.props['aria-hidden'], 'true')
+    // 画布是装饰层：没有文本、没有可点击角色
+    assert.equal(canvas.props.role, undefined)
+    assert.equal(canvas.props.onClick, undefined)
+    const pauseBtn = find(rt.tree, (n) => n.props && n.props['data-control'] === 'pause')
+    const termBtn = find(rt.tree, (n) => n.props && n.props['data-control'] === 'terminate')
+    assert.equal(pauseBtn, null, '已暂停时不再显示暂停')
+    assert.equal(termBtn, null, '只有运行中才显示终止')
+    const contBtn = find(rt.tree, (n) => n.props && n.props['data-control'] === 'continue')
+    assert.ok(contBtn, '已暂停时显示继续')
+    assert.equal(textOf(contBtn), '继续')
+    assert.equal(contBtn.props.title, '继续：无需在会话里输入命令，插件通过宿主公开接口从断点继续这一轮')
+    const diag = find(rt.tree, (n) => n.props && /pd-dock-diag\b/.test(String(n.props.className)) && n.props['data-diag-code'] === 'PAUSED_BY_USER')
+    assert.ok(diag, '极光皮肤下诊断块照常渲染')
+    assert.match(textOf(diag), /原因/)
+    assert.match(textOf(diag), /结论/)
+    contBtn.props.onClick()
+    await flush(30)
+    const post = calls.find((c) => c.method === 'POST' && c.url.includes('/control'))
+    assert.ok(post, '皮肤不改变控制通道：点继续仍走 POST /control')
+    assert.deepEqual(JSON.parse(post.body), { sessionId: 'sid-skin-ctl', action: 'continue' })
+  } finally {
+    rt.unmount()
   }
 })

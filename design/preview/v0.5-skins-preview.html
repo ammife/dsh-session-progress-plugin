@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>会话进度插件 v0.5 · 三套皮肤实机预览</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eef2f7; color: #0f172a; font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
+  .wrap { width: 1440px; margin: 0 auto; padding: 36px 44px 56px; }
+  .hero h1 { margin: 0 0 8px; font-size: 30px; letter-spacing: -0.02em; }
+  .hero p { margin: 0; color: #475569; font-size: 14px; line-height: 1.7; }
+  .hero .chips { margin-top: 14px; display: flex; gap: 10px; }
+  .hero .chip { padding: 5px 12px; border-radius: 999px; background: #fff; border: 1px solid #dbe3ee; font-size: 12px; font-weight: 600; color: #334155; }
+  .card { margin-top: 26px; border-radius: 22px; overflow: hidden; border: 1px solid #d7dfeb; background: #fff; box-shadow: 0 18px 44px -28px rgba(15, 23, 42, .35); }
+  .card-head { display: flex; align-items: baseline; gap: 12px; padding: 16px 24px; border-bottom: 1px solid rgba(127, 137, 156, .22); }
+  .card-head .name { font-size: 18px; font-weight: 800; letter-spacing: -0.01em; }
+  .card-head .key { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 12px; opacity: .65; }
+  .card-head .desc { margin-left: auto; font-size: 12.5px; opacity: .72; }
+  .stage { padding: 22px 24px 26px; display: grid; gap: 18px; }
+  .stage[data-skin="aurora"] { background: radial-gradient(900px 320px at 12% -10%, #16305c 0%, transparent 60%), radial-gradient(700px 300px at 92% 8%, #2a1a52 0%, transparent 62%), linear-gradient(180deg, #070d1b 0%, #0a1120 100%); }
+  .stage[data-skin="matrix"] { background: linear-gradient(180deg, #020508 0%, #05090e 100%); }
+  .stage[data-skin="chrome"] { background: linear-gradient(180deg, #c7d0dc 0%, #dde4ee 42%, #cfd8e6 100%); }
+  .stage[data-skin="paper"] { background: linear-gradient(180deg, #f4efe6 0%, #efe9dd 100%); }
+  .stage .theme-canvas-dark, .stage[data-skin="matrix"] { color: #e5e7eb; }
+  .row { display: grid; gap: 6px; }
+  .row-label { font-size: 11.5px; letter-spacing: .08em; font-weight: 700; opacity: .62; text-transform: uppercase; }
+  .stage[data-skin="aurora"] .row-label, .stage[data-skin="matrix"] .row-label { color: #cbd5e1; }
+  .stage[data-skin="chrome"] .row-label { color: #334155; }
+  .chat { padding: 12px 14px 14px; border-radius: 16px; background: rgba(127, 137, 156, .08); }
+  .stage[data-skin="aurora"] .chat { background: rgba(15, 23, 42, .5); border: 1px solid rgba(103, 232, 249, .10); }
+  .stage[data-skin="matrix"] .chat { background: rgba(9, 14, 20, .8); border: 1px solid rgba(103, 232, 249, .10); }
+  .stage[data-skin="chrome"] .chat { background: rgba(255, 255, 255, .42); border: 1px solid rgba(100, 116, 139, .18); }
+  .bubble { max-width: 78%; padding: 9px 13px; border-radius: 12px; font-size: 13px; line-height: 1.6; margin-bottom: 8px; }
+  .bubble.user { margin-left: auto; background: #2563eb; color: #fff; }
+  .stage[data-skin="aurora"] .bubble.ai, .stage[data-skin="matrix"] .bubble.ai { background: rgba(148, 163, 184, .12); color: #cbd5e1; }
+  .stage[data-skin="chrome"] .bubble.ai { background: #fff; color: #334155; box-shadow: 0 1px 0 rgba(15, 23, 42, .05); }
+  .searchbox { margin-top: 10px; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 13px; font-size: 13px; }
+  .stage[data-skin="aurora"] .searchbox { background: #0f1a30; border: 1px solid #263651; color: #94a3b8; }
+  .stage[data-skin="matrix"] .searchbox { background: #070c12; border: 1px solid #1d2c3a; color: #64748b; font-family: ui-monospace, Consolas, monospace; }
+  .stage[data-skin="chrome"] .searchbox { background: #fff; border: 1px solid #c2ccda; color: #64748b; }
+  .searchbox .send { margin-left: auto; font-weight: 700; opacity: .8; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <h1>会话进度插件 v0.5 · 三套皮肤实机预览</h1>
+    <p>本页直接加载插件真实的 <b>client.js</b>（真实 CSS、真实画布绘制代码、真实 DOM 事件），只把宿主事件流换成三种演示状态：运行中、已暂停、本轮出错。截图即所见。</p>
+    <div class="chips"><span class="chip">⚙ 设置里切换皮肤并持久化</span><span class="chip">三套皮肤彼此独立</span><span class="chip">旧主题 auto / ink / paper / forest / dusk 保留</span></div>
+  </div>
+  <div id="mount-root"></div>
+</div>
+
+<script>
+window.__ModuleLoader__ = { load(def) { window.__captured = def } }
+</script>
+<script src="../../dsh-session-progress/client.js"></script>
+<script>
+(function () {
+  'use strict'
+  var captured = window.__captured
+  var PREFS_KEY = 'dsh-session-progress:prefs:v1'
+
+  // ---- 迷你 React（真实 DOM 渲染版）：只实现插件用到的 useState / useRef / useEffect ----
+  function createRuntime() {
+    var ctx = null
+    var React = {
+      createElement: function (type, props) {
+        var p = Object.assign({}, props || {})
+        var children = Array.prototype.slice.call(arguments, 2)
+        if (children.length === 1) p.children = children[0]
+        else if (children.length > 1) p.children = children
+        return { type: type, props: p, children: children }
+      },
+      useState: function (initial) {
+        var rt = ctx, i = rt.hookIndex++
+        if (!(i in rt.states)) rt.states[i] = typeof initial === 'function' ? initial() : initial
+        return [rt.states[i], function (v) {
+          var next = typeof v === 'function' ? v(rt.states[i]) : v
+          if (Object.is(next, rt.states[i])) return
+          rt.states[i] = next
+          rt.schedule()
+        }]
+      },
+      useRef: function (initial) {
+        var rt = ctx, i = rt.hookIndex++
+        if (!(i in rt.refs)) rt.refs[i] = { current: initial }
+        return rt.refs[i]
+      },
+      useEffect: function (fn, deps) {
+        var rt = ctx, i = rt.hookIndex++
+        rt.pending.push({ i: i, fn: fn, deps: deps })
+      }
+    }
+    return { React: React, bind: function (next) { ctx = next } }
+  }
+
+  function renderVNode(vnode, isSvg, persist) {
+    if (vnode === null || vnode === undefined || vnode === false || vnode === true) return null
+    if (typeof vnode === 'string' || typeof vnode === 'number') return document.createTextNode(String(vnode))
+    if (Array.isArray(vnode)) {
+      var frag = document.createDocumentFragment()
+      for (var n = 0; n < vnode.length; n++) { var c = renderVNode(vnode[n], isSvg, persist); if (c) frag.appendChild(c) }
+      return frag
+    }
+    if (typeof vnode.type === 'function') return renderVNode(vnode.type(vnode.props), isSvg, persist)
+    var type = vnode.type
+    var svg = isSvg || type === 'svg'
+    if (type === 'canvas' && vnode.props && /pd-dock-fx/.test(String(vnode.props.className || '')) && persist.canvas) {
+      return persist.canvas
+    }
+    var el = svg ? document.createElementNS('http://www.w3.org/2000/svg', type) : document.createElement(type)
+    if (type === 'canvas') persist.canvas = el
+    var props = vnode.props || {}
+    Object.keys(props).forEach(function (k) {
+      var v = props[k]
+      if (k === 'children' || k === 'key' || k === 'ref') return
+      if (k === 'className') { el.setAttribute('class', v); return }
+      if (k === 'style' && v && typeof v === 'object') { Object.keys(v).forEach(function (sk) { try { el.style[sk] = v[sk] } catch (e) {} }); return }
+      if (k.indexOf('on') === 0 && typeof v === 'function') { el.addEventListener(k.slice(2).toLowerCase(), v); return }
+      if (v === null || v === undefined || v === false) return
+      if (v === true) { el.setAttribute(k, ''); return }
+      el.setAttribute(k, String(v))
+    })
+    if (props.ref && typeof props.ref === 'object') props.ref.current = el
+    var kids = props.children
+    var arr = Array.isArray(kids) ? kids : (kids === undefined || kids === null ? [] : [kids])
+    for (var i = 0; i < arr.length; i++) { var node = renderVNode(arr[i], svg, persist); if (node) el.appendChild(node) }
+    return el
+  }
+
+  function mountComponent(kit, component, props, root) {
+    var persist = { canvas: null }
+    var rt = {
+      hookIndex: 0, states: [], refs: [], effectSlots: [], pending: [], props: props, scheduled: false, unmounted: false,
+      schedule: function () {
+        if (rt.scheduled || rt.unmounted) return
+        rt.scheduled = true
+        var run = function () { rt.scheduled = false; if (!rt.unmounted) rt.render() }
+        window.requestAnimationFrame(function () { window.setTimeout(run, 0) })
+      },
+      render: function () {
+        kit.bind(rt)
+        rt.hookIndex = 0
+        rt.pending = []
+        var tree = component(rt.props)
+        var dom = renderVNode(tree, false, persist)
+        root.replaceChildren(dom || document.createTextNode(''))
+        var pend = rt.pending.slice()
+        for (var k = 0; k < pend.length; k++) {
+          var e = pend[k]
+          var prev = rt.effectSlots[e.i]
+          var changed = !prev || e.deps === undefined || !e.deps || e.deps.length !== prev.deps.length ||
+            e.deps.some(function (d, j) { return !Object.is(d, prev.deps[j]) })
+          if (!changed) continue
+          if (prev && typeof prev.cleanup === 'function') { try { prev.cleanup() } catch (err) { console.error(err) } }
+          var slot = { deps: e.deps || [], cleanup: null }
+          rt.effectSlots[e.i] = slot
+          try { var cleanup = e.fn(); slot.cleanup = typeof cleanup === 'function' ? cleanup : null } catch (err) { console.error(err) }
+        }
+      }
+    }
+    rt.render()
+    return rt
+  }
+
+  // ---- 演示数据 ----
+  function iso(ms) { return new Date(ms).toISOString() }
+  function base(now) {
+    return {
+      percent: 64, phase: 'coding', phaseLabel: '编码实现中', turnNo: 3, auto: true,
+      progressBasis: 'todo', todoDone: 2, todoTotal: 3, todoNow: '三套皮肤视觉验收',
+      turnStartedAt: iso(now - 180000), turnElapsedText: '3 分 00 秒', turnElapsedMs: 180000,
+      etaAt: iso(now + 420000), etaMs: 420000, etaText: '预计 7 分钟后完成', etaConfidence: 'high',
+      etaBasis: 'plan', etaBasisLabel: '按任务计划节点与历史平均用时推算',
+      telemetry: {
+        tokens: { input: 900, output: 5200, cacheRead: 4100, cacheWrite: 100, context: 5000 },
+        cacheHitRate: 0.82, tools: { calls: 9, errors: 1, errorRate: 0.111, repeated: null }, steps: 12,
+        code: { edits: 3, files: 2, linesAdded: 120, linesRemoved: 14 }
+      },
+      pace: { samples: 4, avgMs: 125000, lastMs: 90000, trend: 'faster', confidence: 'high' },
+      health: { score: 85, level: 'notice', signals: [{ key: 'error-rate', tone: 'warn', label: '失败率偏高', detail: '1/9 次工具调用失败' }] },
+      agents: [
+        { id: 'a1', label: '视觉工程师', state: 'running', stateLabel: '进行中', phaseLabel: '绘制皮肤', percent: 45, active: true },
+        { id: 'a2', label: '测试工程师', state: 'ended', stateLabel: '已结束', percent: 100, active: false }
+      ],
+      agentTotal: 2, agentActive: 1,
+      line: {
+        kind: 'plan', kindLabel: '按任务计划', note: '', precision: 'typical', etaMs: 420000, etaAt: iso(now + 420000), completedCount: 2, totalCount: 4,
+        nodes: [
+          { key: 'todo-1', label: '理解需求', title: '理解需求', state: 'done', finishedAt: iso(now - 240000), etaAt: null },
+          { key: 'todo-2', label: '写实现', title: '写实现', state: 'done', finishedAt: iso(now - 90000), etaAt: null },
+          { key: 'todo-3', label: '三套皮肤', title: '三套皮肤', state: 'current', etaAt: iso(now + 420000) },
+          { key: 'todo-4', label: '提交代码', title: '提交代码', state: 'pending', etaAt: iso(now + 720000) }
+        ]
+      }
+    }
+  }
+  var now = Date.now()
+  function makeLive(kind) {
+    var l = base(now)
+    if (kind === 'running') {
+      l.state = 'running'; l.stateLabel = '进行中'
+      l.control = { available: true, canControl: true, canPause: true, canTerminate: true, canContinue: false, pendingHuman: 0 }
+    } else if (kind === 'stopped') {
+      l.state = 'stopped'; l.stateLabel = '已暂停'; l.stateLabel = '已暂停'
+      l.diagnosis = { kind: 'interrupted', code: 'PAUSED_BY_USER', retryable: false, title: '已暂停', cause: '用户在进度条上点了暂停', conclusion: '会话已停住，点击「继续」从断点接着跑这一轮', verdict: '可继续' }
+      l.control = { available: true, canControl: true, canPause: false, canTerminate: false, canContinue: true, pendingHuman: 0 }
+    } else if (kind === 'failed') {
+      l.state = 'failed'; l.stateLabel = '本轮出错'; l.endKind = 'error'; l.endError = '429 Too Many Requests'
+      l.diagnosis = { kind: 'error', code: 'RATE_LIMIT', retryable: true, title: '模型服务限流', cause: '模型服务返回限流（429 Too Many Requests）', conclusion: '稍等片刻后点「重试并继续」，会从断点续跑', verdict: '可重试', actions: ['retry'] }
+      l.control = { available: true, canControl: true, canPause: false, canTerminate: false, canContinue: true, pendingHuman: 0 }
+    }
+    return l
+  }
+
+  // ---- 模拟插件自己的 HTTP 桥：只回应 /live、/turn、/control ----
+  var stateKind = {}
+  window.fetch = function (url, opts) {
+    url = String(url)
+    var m = /sessionId=([^&]+)/.exec(url)
+    var sid = m ? decodeURIComponent(m[1]) : ''
+    var body = function (obj) { return Promise.resolve({ ok: obj.ok !== false, status: obj.ok === false ? 400 : 200, json: function () { return Promise.resolve(obj) } }) }
+    if (url.indexOf('/plugins/dsh-session-progress/live') >= 0) {
+      var live = makeLive(stateKind[sid] || 'running')
+      return body(Object.assign({ ok: true, sessionId: sid, title: '会话皮肤实况预览', live: live }, { control: live.control }))
+    }
+    if (url.indexOf('/plugins/dsh-session-progress/turn') >= 0) {
+      var tl = makeLive(stateKind[sid] || 'running')
+      var summary = Object.assign({}, tl, { turnNo: tl.turnNo })
+      return body({ ok: true, found: true, summary: summary, control: tl.control })
+    }
+    if (url.indexOf('/plugins/dsh-session-progress/control') >= 0) return body({ ok: true, action: 'preview' })
+    return body({ ok: false })
+  }
+  window.EventSource = undefined
+
+  // ---- 挂载 ----
+  var kit = createRuntime()
+  var plugin = captured.factory(function (id) { if (id === 'react') return kit.React; throw new Error('unknown module ' + id) })
+  var registrations = {}
+  plugin.apply({
+    effect: function (fn) { return fn() },
+    slots: {
+      inject: function (name, factory) { return factory() },
+      register: function (meta, comp) { registrations[meta.name] = { meta: meta, comp: comp }; return function () {} }
+    }
+  })
+
+  var rootEl = document.getElementById('mount-root')
+  function card(skin, name, key, desc, states) {
+    var cardEl = document.createElement('div')
+    cardEl.className = 'card'
+    cardEl.innerHTML = '<div class="card-head"><span class="name">' + name + '</span><span class="key">' + key + '</span><span class="desc">' + desc + '</span></div>'
+    var stage = document.createElement('div')
+    stage.className = 'stage'
+    stage.setAttribute('data-skin', skin)
+    cardEl.appendChild(stage)
+    rootEl.appendChild(cardEl)
+    states.forEach(function (st, idx) {
+      var row = document.createElement('div')
+      row.className = 'row'
+      var label = document.createElement('div')
+      label.className = 'row-label'
+      label.textContent = st.label
+      var chat = document.createElement('div')
+      chat.className = 'chat'
+      chat.innerHTML = '<div class="bubble user">把会话进度条做成三套彼此独立的动效皮肤，可切换、可持久化。</div><div class="bubble ai">已实现「' + name + '」皮肤：保留暂停 / 终止 / 继续与错误诊断，只替换视觉呈现。</div>'
+      var dockHost = document.createElement('div')
+      var tailHost = document.createElement('div')
+      chat.appendChild(dockHost); chat.appendChild(tailHost)
+      chat.insertAdjacentHTML('beforeend', '<div class="searchbox"><span>给 DeepSeek 发消息…</span><span class="send">发送</span></div>')
+      row.appendChild(label); row.appendChild(chat); stage.appendChild(row)
+      var sid = 'preview-' + key + '-' + idx
+      stateKind[sid] = st.kind
+      try { window.localStorage.setItem(PREFS_KEY, JSON.stringify({ theme: key })) } catch (e) {}
+      mountComponent(kit, registrations['conversation.input.dock'].comp, { sessionId: sid }, dockHost)
+      if (st.kind === 'failed') {
+        mountComponent(kit, registrations['conversation.chat.turnTail'].comp, { sessionId: sid, turn: { turn: 3 } }, tailHost)
+      }
+    })
+  }
+
+  card('aurora', '极光流', 'aurora', '玻璃胶囊 · 漂移极光画布 · 旋转霓虹描边', [{ kind: 'running', label: '运行中 · 64%' }, { kind: 'stopped', label: '已暂停 · 可一键继续' }])
+  card('matrix', '点阵星云', 'matrix', '终端点阵画布 · LED 分段进度 · 等宽字方块控件', [{ kind: 'running', label: '运行中 · 64%' }, { kind: 'failed', label: '本轮出错 · 限流诊断与重试并继续' }])
+  card('chrome', '液态金属', 'chrome', '银色镀铬 · 流动高光扫光 · 虹彩描边（纯 CSS）', [{ kind: 'running', label: '运行中 · 64%' }, { kind: 'stopped', label: '已暂停 · 可一键继续' }])
+  card('paper', '旧主题保留示例：paper', 'paper', 'v0.4 的 5 套主题未改动，依旧可选', [{ kind: 'running', label: '运行中 · 64%' }])
+})();
+</script>
+</body>
+</html>

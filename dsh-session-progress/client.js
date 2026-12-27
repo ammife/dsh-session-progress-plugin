@@ -185,11 +185,16 @@ window.__ModuleLoader__.load({
     var PREFS_KEY = 'dsh-session-progress:prefs:v1'
     var THEMES = [
       { key: 'auto', label: '跟随 DSH', swatch: '#64748b', desc: '沿用 DSH 的主色与卡片底色' },
+      { key: 'aurora', label: '极光流', swatch: 'linear-gradient(135deg,#22d3ee,#a78bfa 55%,#f472b6)', desc: '动效皮肤 · 玻璃胶囊 + 漂移极光 + 旋转描边' },
+      { key: 'matrix', label: '点阵星云', swatch: 'linear-gradient(135deg,#05090e 45%,#67e8f9)', desc: '动效皮肤 · 终端点阵 + LED 进度 + 扫描线' },
+      { key: 'chrome', label: '液态金属', swatch: 'linear-gradient(135deg,#f8fafc,#94a3b8 40%,#e2e8f0 58%,#38bdf8)', desc: '动效皮肤 · 银色镀铬 + 流动高光 + 虹彩描边' },
       { key: 'ink', label: '墨蓝', swatch: '#3b82f6', desc: '深蓝底 + 冰蓝点缀' },
       { key: 'paper', label: '暖纸', swatch: '#e7d7bd', desc: '浅色纸张质感，适合白天' },
       { key: 'forest', label: '松林', swatch: '#10b981', desc: '墨绿底 + 薄荷绿' },
       { key: 'dusk', label: '暮霞', swatch: '#a855f7', desc: '深紫底 + 霞光紫' }
     ]
+    // 三套动效皮肤：aurora（极光流）与 matrix（点阵星云）带画布渲染；chrome（液态金属）纯 CSS。
+    var CANVAS_SKINS = { aurora: true, matrix: true }
     var PREF_TOGGLES = [
       { key: 'showEta', label: '预计完成时刻' },
       { key: 'showComplexity', label: '任务复杂度' },
@@ -499,11 +504,457 @@ window.__ModuleLoader__.load({
 .pd-dock-diag-line{flex:1 1 100%;min-width:0;overflow-wrap:anywhere}
 .pd-dock-diag-key{font-weight:600;color:var(--pd-text-3);margin-right:4px}
 
+/* ==========================================================================
+   三套动效皮肤（各自独立，不融合）：A 极光流 aurora · B 点阵星云 matrix · C 液态金属 chrome
+   只由 .pd-dock[data-pd-theme] 激活，不改动 auto/ink/paper/forest/dusk 与轮末提示条。
+   aurora / matrix 在卡片内放一层 aria-hidden 的 <canvas class="pd-dock-fx">（由 client.js 绘制）；
+   浏览器不支持 canvas 或偏好减少动效时：canvas 不画/只画一帧，颜色、边框、按钮等 CSS 皮肤照常生效。
+   ========================================================================== */
+@property --pd-aurora-ang{syntax:'<angle>';inherits:false;initial-value:0deg}
+@keyframes pd-aurora-spin{to{--pd-aurora-ang:360deg}}
+@keyframes pd-aurora-flow{0%{background-position:0% 50%}100%{background-position:200% 50%}}
+@keyframes pd-matrix-blink{0%,100%{opacity:1}50%{opacity:.76}}
+@keyframes pd-chrome-sweep{0%{transform:translateX(-160%) skewX(-18deg)}55%,100%{transform:translateX(360%) skewX(-18deg)}}
+@keyframes pd-chrome-flow{0%{background-position:0% 50%}100%{background-position:200% 50%}}
+
+.pd-dock-bar > .pd-dock-fx{position:absolute;left:0;top:0;width:100%;height:100%;display:block;pointer-events:none;z-index:0}
+
+/* ---------- A · 极光流 aurora：深空玻璃胶囊 + 漂移极光画布 + 旋转霓虹描边 + 流光轨道 ---------- */
+.pd-dock[data-pd-theme="aurora"]{
+  --pd-accent:#67e8f9;--pd-ok:#34d399;--pd-warn:#fbbf24;--pd-err:#fb7185;
+  --pd-text:#eef8ff;--pd-text-2:#b9d2e6;--pd-text-3:#8aa3ba;--pd-line:rgba(148,197,220,.22);
+  --pd-card:#0c1526;--pd-surface:#0c1526;--pd-soft:rgba(103,232,249,.07);--pd-soft-strong:rgba(103,232,249,.14)
+}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-bar{
+  position:relative;overflow:hidden;border-radius:24px;padding:15px 20px 14px;border:1.5px solid transparent;
+  background:linear-gradient(140deg,rgba(15,23,40,.90),rgba(8,13,24,.88)) padding-box,
+    conic-gradient(from var(--pd-aurora-ang),rgba(148,197,220,.16) 0deg,rgba(103,232,249,.9) 100deg,rgba(167,139,250,.95) 150deg,rgba(244,114,182,.85) 200deg,rgba(148,197,220,.16) 290deg,rgba(148,197,220,.16) 360deg) border-box;
+  box-shadow:0 22px 54px -20px rgba(2,8,23,.78),0 0 60px -24px rgba(103,232,249,.42),inset 0 1px 0 rgba(255,255,255,.10);
+  -webkit-backdrop-filter:blur(22px) saturate(1.4);backdrop-filter:blur(22px) saturate(1.4);
+  animation:pd-aurora-spin 7s linear infinite;
+}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-bar > :not(.pd-dock-fx){position:relative;z-index:1}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-glyph{
+  width:26px;height:26px;border-radius:50%;color:#06222a;
+  background:radial-gradient(circle at 35% 32%,#ffffff,#a5f3fc 45%,#22d3ee);
+  box-shadow:0 0 0 4px rgba(34,211,238,.16),0 0 18px rgba(34,211,238,.6)
+}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-glyph.is-ok{background:radial-gradient(circle at 35% 32%,#ffffff,#a7f3d0 45%,#34d399);box-shadow:0 0 0 4px rgba(52,211,153,.16),0 0 18px rgba(52,211,153,.55)}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-glyph.is-err{background:radial-gradient(circle at 35% 32%,#ffffff,#fecdd3 45%,#fb7185);box-shadow:0 0 0 4px rgba(251,113,133,.16),0 0 18px rgba(251,113,133,.55)}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-glyph.is-warn{background:radial-gradient(circle at 35% 32%,#ffffff,#fde68a 45%,#f59e0b);box-shadow:0 0 0 4px rgba(245,158,11,.16),0 0 18px rgba(245,158,11,.5)}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-glyph.is-muted{background:radial-gradient(circle at 35% 32%,#ffffff,#cbd5e1 45%,#64748b);box-shadow:0 0 14px rgba(148,163,184,.35)}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-title{
+  font-size:14.5px;font-weight:700;letter-spacing:.2px;color:transparent;
+  background:linear-gradient(92deg,#ffffff 0%,#a5f3fc 45%,#c4b5fd 80%,#f9a8d4 100%);
+  -webkit-background-clip:text;background-clip:text;
+}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-basis{color:#9fd9e8;letter-spacing:.06em}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-pct{
+  font-size:26px;font-weight:800;letter-spacing:-1px;line-height:1;min-width:66px;
+  color:#f2fbff;text-shadow:0 0 22px rgba(103,232,249,.55);
+}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-state{font-weight:700}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-state::before{box-shadow:0 0 8px currentColor}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-track{
+  height:9px;margin-top:14px;border-radius:999px;overflow:visible;
+  background:rgba(148,197,220,.14);
+  box-shadow:inset 0 1px 3px rgba(0,0,0,.55),0 0 0 1px rgba(148,197,220,.08)
+}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-fill{
+  border-radius:999px;
+  background:linear-gradient(90deg,#0891b2 0%,#22d3ee 28%,#818cf8 58%,#e879f9 100%);
+  background-size:200% 100%;
+  box-shadow:0 0 18px rgba(103,232,249,.6),inset 0 1px 0 rgba(255,255,255,.35);
+  animation:pd-aurora-flow 3.4s linear infinite;
+}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-fill::after{
+  content:"";position:absolute;right:-6px;top:50%;width:17px;height:17px;margin-top:-8.5px;border-radius:50%;
+  background:radial-gradient(circle at 35% 32%,#ffffff,#a5f3fc 45%,#22d3ee);
+  box-shadow:0 0 0 4px rgba(34,211,238,.2),0 0 22px 6px rgba(34,211,238,.65)
+}
+.pd-dock[data-pd-theme="aurora"].is-ok .pd-dock-fill{background:linear-gradient(90deg,#059669,#34d399 45%,#a7f3d0);background-size:200% 100%;box-shadow:0 0 18px rgba(52,211,153,.55),inset 0 1px 0 rgba(255,255,255,.35)}
+.pd-dock[data-pd-theme="aurora"].is-ok .pd-dock-fill::after{background:radial-gradient(circle at 35% 32%,#ffffff,#a7f3d0 45%,#34d399);box-shadow:0 0 0 4px rgba(52,211,153,.2),0 0 22px 6px rgba(52,211,153,.65)}
+.pd-dock[data-pd-theme="aurora"].is-err .pd-dock-fill{background:linear-gradient(90deg,#e11d48,#fb7185 45%,#fdba74);background-size:200% 100%;box-shadow:0 0 18px rgba(251,113,133,.55),inset 0 1px 0 rgba(255,255,255,.3)}
+.pd-dock[data-pd-theme="aurora"].is-err .pd-dock-fill::after{background:radial-gradient(circle at 35% 32%,#ffffff,#fecdd3 45%,#fb7185);box-shadow:0 0 0 4px rgba(251,113,133,.2),0 0 22px 6px rgba(251,113,133,.65)}
+.pd-dock[data-pd-theme="aurora"].is-warn .pd-dock-fill{background:linear-gradient(90deg,#d97706,#fbbf24 45%,#fde68a);background-size:200% 100%;box-shadow:0 0 18px rgba(251,191,36,.5),inset 0 1px 0 rgba(255,255,255,.35)}
+.pd-dock[data-pd-theme="aurora"].is-warn .pd-dock-fill::after{background:radial-gradient(circle at 35% 32%,#ffffff,#fde68a 45%,#f59e0b);box-shadow:0 0 0 4px rgba(245,158,11,.2),0 0 22px 6px rgba(245,158,11,.6)}
+.pd-dock[data-pd-theme="aurora"].is-muted .pd-dock-fill{background:linear-gradient(90deg,#475569,#94a3b8 50%,#cbd5e1);background-size:200% 100%;box-shadow:0 0 12px rgba(148,163,184,.35),inset 0 1px 0 rgba(255,255,255,.25)}
+.pd-dock[data-pd-theme="aurora"].is-muted .pd-dock-fill::after{background:radial-gradient(circle at 35% 32%,#ffffff,#cbd5e1 45%,#64748b);box-shadow:0 0 0 4px rgba(148,163,184,.16),0 0 16px 4px rgba(148,163,184,.4)}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-stage-dot{border-color:rgba(148,197,220,.32)}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-stage.is-current .pd-dock-stage-dot{box-shadow:0 0 0 3px rgba(103,232,249,.16),0 0 12px rgba(103,232,249,.55)}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-ctl-btn{
+  height:26px;padding:0 13px;border-radius:11px;border:1px solid rgba(255,255,255,.16);
+  background:linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.035));
+  color:#dbe7f3;font-weight:600;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 4px 12px rgba(0,0,0,.3);
+  transition:transform .16s ease,box-shadow .2s ease,background .2s ease,color .2s ease;
+}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-ctl-btn:hover:not(:disabled){transform:translateY(-1px);color:#ffffff;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 16px rgba(0,0,0,.38)}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-ctl-btn:active:not(:disabled){transform:translateY(0)}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-ctl-btn.is-pause{color:#fde68a;border-color:rgba(251,191,36,.5);background:linear-gradient(180deg,rgba(251,191,36,.2),rgba(251,191,36,.05))}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-ctl-btn.is-term{color:#fecdd3;border-color:rgba(251,113,133,.52);background:linear-gradient(180deg,rgba(244,63,94,.22),rgba(244,63,94,.06))}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-ctl-btn.is-cont{color:#04222a;border-color:rgba(103,232,249,.7);background:linear-gradient(180deg,#a5f3fc,#67e8f9);font-weight:700;box-shadow:0 0 18px rgba(103,232,249,.4),inset 0 1px 0 rgba(255,255,255,.6)}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-ctl-btn.is-cont:hover:not(:disabled){color:#021418;box-shadow:0 0 24px rgba(103,232,249,.55),inset 0 1px 0 rgba(255,255,255,.7)}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-stat{border-radius:999px;background:rgba(103,232,249,.06);border-color:rgba(103,232,249,.2)}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-health{border-radius:999px}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-signal{border-radius:999px;background:rgba(103,232,249,.05);border-color:rgba(148,197,220,.2)}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-agent{border-radius:12px;background:rgba(103,232,249,.05);border-color:rgba(103,232,249,.18)}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-diag{
+  border-radius:12px;border-color:rgba(251,113,133,.4);
+  background:linear-gradient(120deg,rgba(60,18,28,.58),rgba(34,18,28,.44));
+  box-shadow:0 0 32px -14px rgba(244,63,94,.55),inset 0 1px 0 rgba(255,255,255,.07)
+}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-diag.is-warn{border-color:rgba(251,191,36,.42);background:linear-gradient(120deg,rgba(60,44,16,.52),rgba(34,26,14,.42));box-shadow:0 0 32px -14px rgba(251,191,36,.5),inset 0 1px 0 rgba(255,255,255,.07)}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-diag.is-mute{border-color:rgba(148,197,220,.22);background:rgba(148,163,184,.08);box-shadow:none}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-diag-code{border-radius:7px;text-shadow:0 0 12px currentColor}
+.pd-dock[data-pd-theme="aurora"] .pd-dock-settings{border-radius:14px;background:rgba(8,13,24,.5);border-color:rgba(103,232,249,.2)}
+.pd-dock[data-pd-theme="aurora"].is-collapsed .pd-dock-bar{padding:9px 16px}
+.pd-dock[data-pd-theme="aurora"].is-collapsed .pd-dock-title{font-size:12.5px}
+
+/* ---------- B · 点阵星云 matrix：墨黑终端面板 + 点阵画布 + LED 分段进度 + 等宽排印 ---------- */
+.pd-dock[data-pd-theme="matrix"]{
+  --pd-accent:#67e8f9;--pd-ok:#86efac;--pd-warn:#fbbf24;--pd-err:#fb7185;
+  --pd-text:#e6f6ff;--pd-text-2:#a2c2d6;--pd-text-3:#6f8ea3;--pd-line:rgba(103,232,249,.24);
+  --pd-card:#070c12;--pd-surface:#070c12;--pd-soft:rgba(103,232,249,.055);--pd-soft-strong:rgba(103,232,249,.11)
+}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-bar{
+  position:relative;overflow:hidden;border-radius:7px;padding:14px 18px 13px;
+  border:1px solid rgba(103,232,249,.26);color:var(--pd-text);
+  font-family:ui-monospace,"Cascadia Code","SFMono-Regular",Consolas,"Microsoft YaHei UI",monospace;
+  background:linear-gradient(180deg,#0a1018,#060a10);
+  box-shadow:0 0 0 1px rgba(0,0,0,.65),0 26px 60px -22px rgba(0,0,0,.75),0 0 48px -26px rgba(34,211,238,.55),inset 0 1px 0 rgba(255,255,255,.05);
+  -webkit-backdrop-filter:none;backdrop-filter:none
+}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-bar > :not(.pd-dock-fx){position:relative;z-index:1}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-bar::before{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(255,255,255,.03) 0 1px,transparent 1px 3px)}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-bar::after{content:"";position:absolute;left:0;right:0;top:0;height:1px;z-index:2;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(103,232,249,.75),transparent);opacity:.85}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-glyph{
+  width:26px;height:26px;border-radius:4px;background:#081018;border:1px solid #67e8f9;color:#67e8f9;
+  box-shadow:0 0 10px rgba(103,232,249,.35),inset 0 0 8px rgba(103,232,249,.18)
+}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-glyph.is-accent{border-color:#67e8f9;color:#67e8f9;box-shadow:0 0 10px rgba(103,232,249,.35),inset 0 0 8px rgba(103,232,249,.18)}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-glyph.is-ok{border-color:#86efac;color:#86efac;box-shadow:0 0 10px rgba(134,239,172,.35),inset 0 0 8px rgba(134,239,172,.18)}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-glyph.is-err{border-color:#fb7185;color:#fb7185;box-shadow:0 0 10px rgba(251,113,133,.35),inset 0 0 8px rgba(251,113,133,.18)}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-glyph.is-warn{border-color:#fbbf24;color:#fbbf24;box-shadow:0 0 10px rgba(251,191,36,.35),inset 0 0 8px rgba(251,191,36,.18)}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-glyph.is-muted{border-color:#7c93a8;color:#94a3b8;box-shadow:inset 0 0 8px rgba(148,163,184,.15)}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-title{font-size:13.5px;font-weight:700;letter-spacing:.5px;color:#d9f6ff}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-basis{color:#67e8f9;letter-spacing:.16em;font-size:10px;font-weight:600;box-shadow:inset 1px 0 0 rgba(103,232,249,.35)}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-basis::before{content:"›";margin-right:5px;color:#3f6a7a}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-complexity{letter-spacing:.04em}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-pct{
+  font-family:ui-monospace,Consolas,monospace;font-size:24px;font-weight:800;letter-spacing:1px;line-height:1;
+  min-width:70px;padding:2px 8px;border-radius:5px;color:#67e8f9;background:#0b1118;border:1px solid rgba(103,232,249,.4);
+  text-shadow:0 0 10px rgba(103,232,249,.7)
+}
+.pd-dock[data-pd-theme="matrix"].is-ok .pd-dock-pct{color:#86efac;border-color:rgba(134,239,172,.4);text-shadow:0 0 10px rgba(134,239,172,.65)}
+.pd-dock[data-pd-theme="matrix"].is-err .pd-dock-pct{color:#fb7185;border-color:rgba(251,113,133,.45);text-shadow:0 0 10px rgba(251,113,133,.65)}
+.pd-dock[data-pd-theme="matrix"].is-warn .pd-dock-pct{color:#fbbf24;border-color:rgba(251,191,36,.45);text-shadow:0 0 10px rgba(251,191,36,.65)}
+.pd-dock[data-pd-theme="matrix"].is-muted .pd-dock-pct{color:#94a3b8;border-color:rgba(148,163,184,.4);text-shadow:none}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-state{letter-spacing:.06em;font-weight:700}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-state::before{border-radius:1px}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-track{
+  height:12px;margin-top:13px;border-radius:2px;overflow:hidden;
+  background:repeating-linear-gradient(90deg,rgba(103,232,249,.16) 0 7px,rgba(103,232,249,0) 7px 10px);
+  box-shadow:none
+}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-fill{
+  border-radius:0;min-width:10px;
+  background:repeating-linear-gradient(90deg,#67e8f9 0 7px,rgba(103,232,249,0) 7px 10px);
+  box-shadow:0 0 12px rgba(103,232,249,.45);
+  transition:width .45s steps(12,end);
+  animation:pd-matrix-blink 2.6s ease-in-out infinite
+}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-fill::after{content:none}
+.pd-dock[data-pd-theme="matrix"].is-ok .pd-dock-fill{background:repeating-linear-gradient(90deg,#86efac 0 7px,rgba(134,239,172,0) 7px 10px);box-shadow:0 0 12px rgba(134,239,172,.45)}
+.pd-dock[data-pd-theme="matrix"].is-err .pd-dock-fill{background:repeating-linear-gradient(90deg,#fb7185 0 7px,rgba(251,113,133,0) 7px 10px);box-shadow:0 0 12px rgba(251,113,133,.45)}
+.pd-dock[data-pd-theme="matrix"].is-warn .pd-dock-fill{background:repeating-linear-gradient(90deg,#fbbf24 0 7px,rgba(251,191,36,0) 7px 10px);box-shadow:0 0 12px rgba(251,191,36,.45)}
+.pd-dock[data-pd-theme="matrix"].is-muted .pd-dock-fill{background:repeating-linear-gradient(90deg,#94a3b8 0 7px,rgba(148,163,184,0) 7px 10px);box-shadow:0 0 10px rgba(148,163,184,.35)}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-stage{letter-spacing:.02em}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-stage-dot{border-radius:3px;border-color:rgba(103,232,249,.42);color:#6f9db3;font-family:inherit}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-stage.is-done .pd-dock-stage-dot{border-radius:3px;background:rgba(103,232,249,.14);color:#67e8f9}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-stage.is-current .pd-dock-stage-dot{border-radius:3px;color:#04141a;box-shadow:0 0 0 3px rgba(103,232,249,.16),0 0 10px rgba(103,232,249,.55)}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-stages[data-line-kind="plan"] .pd-dock-stage{border-radius:3px}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-stages[data-line-kind="plan"] .pd-dock-stage.is-current{box-shadow:inset 2px 0 0 var(--pd-accent);background:rgba(103,232,249,.08)}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-ctl-btn{
+  height:26px;padding:0 11px;border-radius:5px;border:1px solid rgba(103,232,249,.42);
+  background:rgba(8,47,56,.55);color:#a5f3fc;font-family:inherit;font-weight:700;letter-spacing:.04em;
+  box-shadow:inset 0 0 8px rgba(103,232,249,.08);transition:transform .14s ease,background .2s ease,box-shadow .2s ease
+}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-ctl-btn:hover:not(:disabled){background:rgba(8,70,84,.7);color:#d9fbff;box-shadow:0 0 14px -2px rgba(103,232,249,.5)}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-ctl-btn.is-pause{color:#fbbf24;border-color:rgba(251,191,36,.5);background:rgba(60,44,8,.5)}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-ctl-btn.is-term{color:#fb7185;border-color:rgba(251,113,133,.52);background:rgba(76,5,25,.45)}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-ctl-btn.is-cont{color:#06222a;border-color:rgba(103,232,249,.8);background:#67e8f9;box-shadow:0 0 18px rgba(103,232,249,.45)}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-ctl-btn.is-cont:hover:not(:disabled){background:#a5f3fc;color:#041418}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-gear,.pd-dock[data-pd-theme="matrix"] .pd-dock-collapse,.pd-dock[data-pd-theme="matrix"] .pd-dock-copy{border-radius:4px}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-stat{border-radius:4px;background:rgba(103,232,249,.05);border-color:rgba(103,232,249,.18);font-family:inherit}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-stat-key{color:#6f9db3;letter-spacing:.1em}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-stat-val{color:#d9f6ff}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-health{border-radius:4px;letter-spacing:.04em}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-signal{border-radius:4px;background:rgba(103,232,249,.04);border-color:rgba(103,232,249,.18)}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-agent{border-radius:4px;background:rgba(103,232,249,.04);border-color:rgba(103,232,249,.18)}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-agent.is-active{border-color:rgba(103,232,249,.5);background:rgba(103,232,249,.07)}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-diag{border-radius:5px;border-color:rgba(251,113,133,.42);background:rgba(30,8,14,.72);font-family:inherit}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-diag.is-warn{border-color:rgba(251,191,36,.42);background:rgba(42,32,8,.68)}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-diag.is-mute{border-color:rgba(103,232,249,.2);background:rgba(103,232,249,.04)}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-diag-code{border-radius:3px;text-shadow:0 0 10px currentColor}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-diag-verdict{border-radius:3px;letter-spacing:.05em}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-settings{border-radius:5px;border-color:rgba(103,232,249,.22);background:rgba(103,232,249,.04);font-family:inherit}
+.pd-dock[data-pd-theme="matrix"] .pd-dock-theme,.pd-dock[data-pd-theme="matrix"] .pd-dock-toggle{border-radius:4px;font-family:inherit}
+.pd-dock[data-pd-theme="matrix"].is-collapsed .pd-dock-bar{padding:9px 14px}
+.pd-dock[data-pd-theme="matrix"].is-collapsed .pd-dock-title{font-size:12.5px}
+
+/* ---------- C · 液态金属 chrome：枪灰镀铬胶囊 + 斜向扫光 + 虹彩描边 + 银色液态轨道 ---------- */
+.pd-dock[data-pd-theme="chrome"]{
+  --pd-accent:#8fe9ff;--pd-ok:#86efac;--pd-warn:#fcd34d;--pd-err:#fda4af;
+  --pd-text:#f4f8fc;--pd-text-2:#c3d0de;--pd-text-3:#93a4b8;--pd-line:rgba(203,225,245,.24);
+  --pd-card:#131922;--pd-surface:#131922;--pd-soft:rgba(226,238,252,.07);--pd-soft-strong:rgba(226,238,252,.13)
+}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-bar{
+  position:relative;overflow:hidden;border-radius:30px;padding:16px 24px 15px;border:1px solid transparent;
+  background:linear-gradient(160deg,#222b37 0%,#2d3948 26%,#141b24 58%,#0e131a 100%) padding-box,
+    linear-gradient(120deg,rgba(255,255,255,.75),rgba(125,211,252,.55) 30%,rgba(255,255,255,.2) 52%,rgba(232,121,249,.5) 74%,rgba(255,255,255,.7)) border-box;
+  box-shadow:0 26px 64px -24px rgba(0,0,0,.8),0 0 70px -26px rgba(125,211,252,.5),0 0 90px -44px rgba(232,121,249,.45),inset 0 1.5px 0 rgba(255,255,255,.42),inset 0 -1px 0 rgba(255,255,255,.08);
+  -webkit-backdrop-filter:blur(22px) saturate(1.5);backdrop-filter:blur(22px) saturate(1.5)
+}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-bar::before{
+  content:"";position:absolute;top:-20%;bottom:-20%;left:0;width:42%;z-index:0;pointer-events:none;mix-blend-mode:screen;
+  background:linear-gradient(105deg,transparent 0%,rgba(255,255,255,.08) 30%,rgba(255,255,255,.24) 50%,rgba(255,255,255,.08) 70%,transparent 100%);
+  transform:translateX(-160%) skewX(-18deg);
+  animation:pd-chrome-sweep 6.4s cubic-bezier(.4,0,.2,1) infinite
+}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-bar > *{position:relative;z-index:1}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-glyph{
+  width:28px;height:28px;border-radius:50%;color:#0f1722;
+  background:radial-gradient(circle at 32% 26%,#ffffff 0%,#dbe6f2 26%,#9fb0c4 52%,#5b6b7e 78%,#c9d6e4 100%);
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.9),inset 0 -2px 3px rgba(0,0,0,.35),0 4px 10px rgba(0,0,0,.45),0 0 16px rgba(148,197,252,.35)
+}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-glyph.is-accent{background:radial-gradient(circle at 32% 26%,#ffffff 0%,#e0f7ff 26%,#93d7ea 52%,#4d8194 78%,#c6eaf3 100%);box-shadow:inset 0 1px 1px rgba(255,255,255,.9),inset 0 -2px 3px rgba(0,30,40,.35),0 4px 10px rgba(0,0,0,.45),0 0 16px rgba(125,211,252,.45)}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-glyph.is-ok{background:radial-gradient(circle at 32% 26%,#ffffff 0%,#d9fbe9 26%,#8fd9b3 52%,#3f7d5c 78%,#c2eed8 100%);box-shadow:inset 0 1px 1px rgba(255,255,255,.9),inset 0 -2px 3px rgba(0,40,20,.35),0 4px 10px rgba(0,0,0,.45),0 0 16px rgba(134,239,172,.45)}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-glyph.is-err{background:radial-gradient(circle at 32% 26%,#ffffff 0%,#ffe1e5 26%,#eda4ad 52%,#93454f 78%,#f7cdd2 100%);box-shadow:inset 0 1px 1px rgba(255,255,255,.9),inset 0 -2px 3px rgba(60,0,10,.35),0 4px 10px rgba(0,0,0,.45),0 0 16px rgba(253,164,175,.45)}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-glyph.is-warn{background:radial-gradient(circle at 32% 26%,#ffffff 0%,#fff0cc 26%,#efd08c 52%,#937a3f 78%,#faecc8 100%);box-shadow:inset 0 1px 1px rgba(255,255,255,.9),inset 0 -2px 3px rgba(60,40,0,.35),0 4px 10px rgba(0,0,0,.45),0 0 16px rgba(252,211,77,.45)}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-glyph.is-muted{background:radial-gradient(circle at 32% 26%,#f1f5f9 0%,#cbd5e1 30%,#8091a5 55%,#4b5a6b 80%,#aebccb 100%);box-shadow:inset 0 1px 1px rgba(255,255,255,.8),inset 0 -2px 3px rgba(0,0,0,.4),0 4px 10px rgba(0,0,0,.4)}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-title{
+  font-size:15px;font-weight:800;letter-spacing:.2px;color:transparent;
+  background:linear-gradient(100deg,#ffffff 0%,#c7d2fe 28%,#e2e8f0 48%,#99f6e4 72%,#ffffff 100%);
+  background-size:220% 100%;-webkit-background-clip:text;background-clip:text;
+  animation:pd-chrome-flow 7s linear infinite
+}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-basis{color:#b9c9da;letter-spacing:.08em}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-pct{
+  font-size:30px;font-weight:800;letter-spacing:-1.5px;line-height:1;min-width:84px;
+  color:transparent;background:linear-gradient(180deg,#ffffff 0%,#dbe7f5 38%,#94a6ba 52%,#f1f7fd 70%,#b9c9da 100%);
+  -webkit-background-clip:text;background-clip:text;
+  filter:drop-shadow(0 1px 1px rgba(0,0,0,.55)) drop-shadow(0 0 14px rgba(160,220,255,.35))
+}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-state{font-weight:700}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-state::before{box-shadow:0 0 8px currentColor}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-track{
+  height:10px;margin-top:15px;border-radius:999px;overflow:visible;
+  background:linear-gradient(180deg,rgba(0,0,0,.6),rgba(148,163,184,.16));
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.7),inset 0 -1px 0 rgba(255,255,255,.08),0 1px 0 rgba(255,255,255,.06)
+}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-fill{
+  border-radius:999px;
+  background:linear-gradient(90deg,#64748b 0%,#e2e8f0 16%,#7dd3fc 32%,#f0abfc 48%,#f8fafc 62%,#94a3b8 80%,#e2e8f0 100%);
+  background-size:220% 100%;
+  box-shadow:0 0 16px rgba(170,220,255,.6),inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 1px rgba(0,0,0,.3);
+  animation:pd-chrome-flow 4.2s linear infinite
+}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-fill::after{
+  content:"";position:absolute;right:-5px;top:50%;width:17px;height:17px;margin-top:-8.5px;border-radius:50%;
+  background:radial-gradient(circle at 34% 30%,#ffffff 0%,#e2e8f0 30%,#94a3b8 62%,#f8fafc 100%);
+  box-shadow:0 0 0 3px rgba(255,255,255,.16),0 0 18px 5px rgba(186,230,253,.55),inset 0 -1px 2px rgba(0,0,0,.4)
+}
+.pd-dock[data-pd-theme="chrome"].is-ok .pd-dock-fill{background:linear-gradient(90deg,#3f7d5c 0%,#d9fbe9 20%,#86efac 40%,#f8fafc 58%,#4ade80 78%,#d1fae5 100%);background-size:220% 100%;box-shadow:0 0 16px rgba(134,239,172,.55),inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 1px rgba(0,0,0,.3)}
+.pd-dock[data-pd-theme="chrome"].is-ok .pd-dock-fill::after{background:radial-gradient(circle at 34% 30%,#ffffff 0%,#d9fbe9 30%,#86efac 62%,#f8fafc 100%);box-shadow:0 0 0 3px rgba(134,239,172,.16),0 0 18px 5px rgba(134,239,172,.5),inset 0 -1px 2px rgba(0,0,0,.35)}
+.pd-dock[data-pd-theme="chrome"].is-err .pd-dock-fill{background:linear-gradient(90deg,#93454f 0%,#ffe1e5 20%,#fb7185 40%,#fff1f2 58%,#f43f5e 78%,#ffe4e6 100%);background-size:220% 100%;box-shadow:0 0 16px rgba(253,164,175,.55),inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 1px rgba(0,0,0,.3)}
+.pd-dock[data-pd-theme="chrome"].is-err .pd-dock-fill::after{background:radial-gradient(circle at 34% 30%,#ffffff 0%,#ffe1e5 30%,#fb7185 62%,#fff1f2 100%);box-shadow:0 0 0 3px rgba(253,164,175,.16),0 0 18px 5px rgba(253,164,175,.5),inset 0 -1px 2px rgba(0,0,0,.35)}
+.pd-dock[data-pd-theme="chrome"].is-warn .pd-dock-fill{background:linear-gradient(90deg,#937a3f 0%,#fff0cc 20%,#fcd34d 40%,#fffbeb 58%,#fbbf24 78%,#fef3c7 100%);background-size:220% 100%;box-shadow:0 0 16px rgba(252,211,77,.55),inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 1px rgba(0,0,0,.3)}
+.pd-dock[data-pd-theme="chrome"].is-warn .pd-dock-fill::after{background:radial-gradient(circle at 34% 30%,#ffffff 0%,#fff0cc 30%,#fcd34d 62%,#fffbeb 100%);box-shadow:0 0 0 3px rgba(252,211,77,.16),0 0 18px 5px rgba(252,211,77,.5),inset 0 -1px 2px rgba(0,0,0,.35)}
+.pd-dock[data-pd-theme="chrome"].is-muted .pd-dock-fill{background:linear-gradient(90deg,#4b5a6b 0%,#cbd5e1 22%,#94a3b8 45%,#e2e8f0 62%,#64748b 82%,#cbd5e1 100%);background-size:220% 100%;box-shadow:0 0 12px rgba(203,213,225,.4),inset 0 1px 0 rgba(255,255,255,.8)}
+.pd-dock[data-pd-theme="chrome"].is-muted .pd-dock-fill::after{background:radial-gradient(circle at 34% 30%,#ffffff 0%,#e2e8f0 30%,#94a3b8 62%,#f1f5f9 100%);box-shadow:0 0 0 3px rgba(203,213,225,.14),0 0 16px 4px rgba(203,213,225,.4)}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-stage-dot{border-color:rgba(203,225,245,.35);color:#a8bccf}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-stages[data-line-kind="plan"] .pd-dock-stage.is-current{background:rgba(226,238,252,.09);box-shadow:inset 2px 0 0 rgba(226,238,252,.55)}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-ctl-btn{
+  height:27px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,.6);color:#101a26;font-weight:700;
+  text-shadow:0 1px 0 rgba(255,255,255,.6);
+  background:linear-gradient(180deg,#f7fbff 0%,#cfdbe8 46%,#9fb0c3 52%,#dbe6f1 100%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 2px rgba(0,0,0,.28),0 4px 10px rgba(0,0,0,.42);
+  transition:transform .16s ease,box-shadow .2s ease,filter .2s ease
+}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-ctl-btn:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.07);color:#0b1219;box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 2px rgba(0,0,0,.28),0 6px 14px rgba(0,0,0,.46)}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-ctl-btn:active:not(:disabled){transform:translateY(0);filter:brightness(.97)}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-ctl-btn.is-pause{color:#3a2402;border-color:rgba(255,236,190,.85);background:linear-gradient(180deg,#fff3d1 0%,#f3cd86 46%,#d99a3e 52%,#ffe4ad 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 2px rgba(90,50,0,.35),0 4px 10px rgba(0,0,0,.38),0 0 16px -4px rgba(251,191,36,.5)}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-ctl-btn.is-term{color:#3f0b12;border-color:rgba(255,220,224,.85);background:linear-gradient(180deg,#ffe6e8 0%,#eea1a8 46%,#cf6a76 52%,#ffd0d4 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 2px rgba(90,0,10,.35),0 4px 10px rgba(0,0,0,.38),0 0 16px -4px rgba(251,113,133,.5)}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-ctl-btn.is-cont{color:#03222b;border-color:rgba(210,250,255,.9);background:linear-gradient(180deg,#e6fdff 0%,#9ceaf5 46%,#4cbfd6 52%,#c9f6fc 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 2px rgba(0,40,55,.3),0 4px 12px rgba(0,0,0,.38),0 0 20px -4px rgba(103,232,249,.65)}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-ctl-btn.is-cont:hover:not(:disabled){color:#021a21;background:linear-gradient(180deg,#f2feff 0%,#b6f2fa 46%,#62cde2 52%,#d9fbff 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 2px rgba(0,40,55,.3),0 6px 16px rgba(0,0,0,.4),0 0 24px -2px rgba(103,232,249,.8)}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-stat{border-radius:999px;background:rgba(226,238,252,.06);border-color:rgba(203,225,245,.2)}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-health{border-radius:999px}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-signal{border-radius:999px;background:rgba(226,238,252,.05);border-color:rgba(203,225,245,.2)}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-agent{border-radius:16px;background:rgba(226,238,252,.05);border-color:rgba(203,225,245,.2)}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-diag{
+  border-radius:16px;border-color:rgba(253,164,175,.4);
+  background:linear-gradient(160deg,rgba(40,22,28,.72),rgba(26,18,24,.6));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 0 34px -14px rgba(251,113,133,.55)
+}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-diag.is-warn{border-color:rgba(252,211,77,.4);background:linear-gradient(160deg,rgba(52,40,16,.7),rgba(30,24,12,.6));box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 0 34px -14px rgba(251,191,36,.55)}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-diag.is-mute{border-color:rgba(203,225,245,.22);background:rgba(226,238,252,.06);box-shadow:none}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-diag-code{border-radius:6px;box-shadow:inset 0 1px 0 rgba(255,255,255,.15)}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-settings{border-radius:18px;border-color:rgba(203,225,245,.2);background:rgba(226,238,252,.055)}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-theme,.pd-dock[data-pd-theme="chrome"] .pd-dock-toggle{border-radius:999px}
+.pd-dock[data-pd-theme="chrome"] .pd-dock-theme[aria-checked="true"]{border-color:rgba(226,238,252,.45);background:linear-gradient(180deg,rgba(226,238,252,.2),rgba(226,238,252,.08));box-shadow:inset 0 1px 0 rgba(255,255,255,.3)}
+.pd-dock[data-pd-theme="chrome"].is-collapsed .pd-dock-bar{padding:10px 20px}
+.pd-dock[data-pd-theme="chrome"].is-collapsed .pd-dock-title{font-size:13px}
+
+@media (prefers-reduced-motion: reduce){
+  .pd-dock[data-pd-theme="aurora"] .pd-dock-bar,
+  .pd-dock[data-pd-theme="aurora"] .pd-dock-fill,
+  .pd-dock[data-pd-theme="aurora"] .pd-dock-title,
+  .pd-dock[data-pd-theme="matrix"] .pd-dock-fill,
+  .pd-dock[data-pd-theme="chrome"] .pd-dock-bar::before,
+  .pd-dock[data-pd-theme="chrome"] .pd-dock-fill,
+  .pd-dock[data-pd-theme="chrome"] .pd-dock-title{animation:none !important}
+}
+
 html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !important}`
     // -----------------------------------------------------------------------
     // 本轮结束提示条：挂在对话流每一轮的末尾（conversation.chat.turnTail）。
     // 每轮结束都在消息流里显式提示一次「本轮结束 / 已交付 / 出错」，无需用户另行查看进度条。
     // -----------------------------------------------------------------------
+    // -----------------------------------------------------------------------
+    // 动效皮肤的画布绘制（A 极光流 / B 点阵星云）。纯函数，只画在自有的 aria-hidden <canvas> 上，
+    // 不读不写宿主 DOM，不改动数据、控制与无障碍语义；不支持 canvas 或减少动效时静默退回纯 CSS 皮肤。
+    // -----------------------------------------------------------------------
+
+    function auroraPalette(state) {
+      var tone = liveTone(state)
+      if (tone === 'ok') return [[52, 211, 153], [103, 232, 249], [163, 230, 53]]
+      if (tone === 'warn') return [[251, 191, 36], [251, 113, 133], [125, 211, 252]]
+      if (tone === 'err') return [[244, 63, 94], [251, 146, 60], [232, 121, 249]]
+      if (tone === 'muted') return [[148, 163, 184], [125, 211, 252], [100, 116, 139]]
+      return [[103, 232, 249], [167, 139, 250], [244, 114, 182]]
+    }
+
+    function matrixRgb(state) {
+      var tone = liveTone(state)
+      if (tone === 'ok') return [134, 239, 172]
+      if (tone === 'warn') return [251, 191, 36]
+      if (tone === 'err') return [251, 113, 133]
+      if (tone === 'muted') return [148, 163, 184]
+      return [103, 232, 249]
+    }
+
+    function skinRgba(c, a) {
+      return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (Math.round(a * 1000) / 1000) + ')'
+    }
+
+    /** A 极光流：两团缓慢漂移的弥散光晕 + 三条相位/方向各异的极光波带（波峰描边 + 向下渐隐）。 */
+    function drawAuroraSkin(ctx, w, h, t, fx) {
+      ctx.clearRect(0, 0, w, h)
+      if (!(w > 0) || !(h > 0)) return
+      var pal = auroraPalette(fx && fx.state)
+      var running = !fx || fx.state === 'running'
+      var tt = t * (running ? 1 : 0.32)
+      ctx.save()
+      try { ctx.globalCompositeOperation = 'lighter' } catch (e) { /* ignore */ }
+      for (var o = 0; o < 2; o++) {
+        var oc = pal[o]
+        var ox = (o === 0 ? 0.16 + 0.05 * Math.sin(tt * 0.32) : 0.84 + 0.05 * Math.cos(tt * 0.27)) * w
+        var oy = (o === 0 ? 0.16 + 0.12 * Math.cos(tt * 0.24) : 0.84 + 0.14 * Math.sin(tt * 0.21)) * h
+        var rad = Math.max(w, h) * (o === 0 ? 0.54 : 0.48)
+        var rg = ctx.createRadialGradient(ox, oy, 0, ox, oy, rad)
+        rg.addColorStop(0, skinRgba(oc, 0.17))
+        rg.addColorStop(0.55, skinRgba(oc, 0.05))
+        rg.addColorStop(1, skinRgba(oc, 0))
+        ctx.fillStyle = rg
+        ctx.fillRect(0, 0, w, h)
+      }
+      var ribbons = [
+        { c: pal[0], base: 0.60, amp: 0.19, freq: 0.0068, speed: 0.52, phase: 0.0, fade: 0.64, alpha: 0.150 },
+        { c: pal[1], base: 0.42, amp: 0.23, freq: 0.0086, speed: -0.36, phase: 1.7, fade: 0.56, alpha: 0.130 },
+        { c: pal[2], base: 0.74, amp: 0.15, freq: 0.0110, speed: 0.64, phase: 3.1, fade: 0.44, alpha: 0.105 }
+      ]
+      var step = Math.max(6, Math.round(w / 96))
+      for (var r = 0; r < ribbons.length; r++) {
+        var rb = ribbons[r]
+        var pts = []
+        var minY = h
+        var maxY = 0
+        for (var x = 0; x <= w + step; x += step) {
+          var y = h * rb.base + Math.sin(x * rb.freq + tt * rb.speed + rb.phase) * h * rb.amp + Math.sin(x * rb.freq * 2.3 - tt * rb.speed * 0.7 + rb.phase * 2) * h * rb.amp * 0.36
+          y = Math.max(-h * 0.25, Math.min(h * 1.25, y))
+          pts.push([x, y])
+          if (y < minY) minY = y
+          if (y > maxY) maxY = y
+        }
+        ctx.beginPath()
+        ctx.moveTo(pts[0][0], pts[0][1])
+        for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1])
+        ctx.lineTo(w + step, h + 2)
+        ctx.lineTo(0, h + 2)
+        ctx.closePath()
+        var lg = ctx.createLinearGradient(0, minY, 0, Math.max(maxY, minY + 1))
+        lg.addColorStop(0, skinRgba(rb.c, rb.alpha * 1.35))
+        lg.addColorStop(rb.fade, skinRgba(rb.c, rb.alpha * 0.5))
+        lg.addColorStop(1, skinRgba(rb.c, 0))
+        ctx.fillStyle = lg
+        ctx.fill()
+        ctx.beginPath()
+        ctx.moveTo(pts[0][0], pts[0][1])
+        for (var j = 1; j < pts.length; j++) ctx.lineTo(pts[j][0], pts[j][1])
+        ctx.strokeStyle = skinRgba(rb.c, rb.alpha * 1.9)
+        try { ctx.lineWidth = 1 } catch (e2) { /* ignore */ }
+        ctx.stroke()
+      }
+      ctx.restore()
+    }
+
+    /** B 点阵星云：规则点阵底 + 已推进区增亮 + 循环脉冲波 + 闪烁 + 水平扫描带 + 进度前沿竖线。 */
+    function drawMatrixSkin(ctx, w, h, t, fx) {
+      ctx.clearRect(0, 0, w, h)
+      if (!(w > 0) || !(h > 0)) return
+      var c = matrixRgb(fx && fx.state)
+      var running = !fx || fx.state === 'running'
+      var pct = fx && typeof fx.percent === 'number' ? Math.max(0, Math.min(100, fx.percent)) : 0
+      var front = w * pct / 100
+      var gap = 9
+      var tw = running ? t : 0
+      var pulseX = ((tw * 0.16) % 1.3 - 0.15) * w
+      var scanY = ((tw * 0.09) % 1) * (h + 26) - 26
+      var buckets = [[], [], [], [], [], [], []]
+      for (var gy = 6; gy <= h - 2; gy += gap) {
+        for (var gx = 6; gx <= w - 2; gx += gap) {
+          var inFront = gx <= front
+          var a = inFront ? 0.225 : 0.085
+          if (running) {
+            var dxp = (gx - pulseX) / Math.max(30, w * 0.075)
+            a += Math.exp(-dxp * dxp) * (inFront ? 0.5 : 0.27)
+            if (inFront) a += 0.05 * (0.5 + 0.5 * Math.sin(tw * 2.4 + gx * 0.11 + gy * 0.19))
+          }
+          var b = Math.round((a - 0.06) / 0.115)
+          if (b < 0) b = 0
+          if (b > 6) b = 6
+          buckets[b].push(gx, gy)
+        }
+      }
+      for (var k = 0; k < buckets.length; k++) {
+        var arr = buckets[k]
+        if (!arr.length) continue
+        ctx.fillStyle = skinRgba(c, Math.min(0.92, 0.085 + k * 0.115))
+        for (var p = 0; p < arr.length; p += 2) ctx.fillRect(arr[p], arr[p + 1], 2, 2)
+      }
+      var sg = ctx.createLinearGradient(0, scanY, 0, scanY + 26)
+      sg.addColorStop(0, skinRgba(c, 0))
+      sg.addColorStop(0.5, skinRgba(c, running ? 0.075 : 0.04))
+      sg.addColorStop(1, skinRgba(c, 0))
+      ctx.fillStyle = sg
+      ctx.fillRect(0, scanY, w, 26)
+      if (pct > 0 && pct < 100) {
+        ctx.fillStyle = skinRgba(c, running ? 0.32 : 0.18)
+        ctx.fillRect(Math.min(w - 1, Math.max(0, Math.round(front))), 0, 1, h)
+      }
+    }
+
     function TurnEndTail(props) {
       var sid = props && typeof props.sessionId === 'string' ? props.sessionId : ''
       var turnNo = props && props.turn && typeof props.turn.turn === 'number' ? props.turn.turn : null
@@ -879,6 +1330,14 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
       var refreshRef = React.useRef(null)
       var ctlErrTimer = React.useRef(null)
       var copyTimer = React.useRef(null)
+      var fxRef = React.useRef(null)
+      var fxCtlRef = React.useRef(null)
+      var fxStateRef = React.useRef({})
+      var themeKey0 = prefs.theme || 'auto'
+      var skin0 = CANVAS_SKINS[themeKey0] === true ? themeKey0 : ''
+      var fxLive0 = data && data.sid === sid && data.live && typeof data.live === 'object' ? data.live : null
+      var fxActive0 = !!(skin0 && fxLive0 && fxLive0.state && fxLive0.state !== 'empty')
+      var fxSig0 = fxActive0 ? String(fxLive0.state || '') + '|' + String(fxLive0.percent == null ? '' : fxLive0.percent) : ''
 
       React.useEffect(function () {
         return function () {
@@ -886,6 +1345,128 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
           if (ctlErrTimer.current) { clearTimeout(ctlErrTimer.current); ctlErrTimer.current = null }
         }
       }, [])
+
+      // ---- 动效皮肤画布：只在 aurora / matrix 且进度条可见时启动；卸载、切皮肤或进度条隐藏时全部清理 ----
+      React.useEffect(function () {
+        if (!fxActive0 || !skin0) return undefined
+        var skin = skin0
+        var canvas = fxRef.current
+        if (!canvas || typeof canvas.getContext !== 'function') return undefined
+        var ctx = null
+        try { ctx = canvas.getContext('2d') } catch (e) { ctx = null }
+        if (!ctx) return undefined
+        var disposed = false
+        var rafId = null
+        var last = 0
+        var acc = 0
+        var t0 = 0.6
+        var size = { w: 0, h: 0 }
+        var raf = null
+        try {
+          if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') raf = function (fn) { return window.requestAnimationFrame(fn) }
+          else if (typeof requestAnimationFrame === 'function') raf = function (fn) { return requestAnimationFrame(fn) }
+        } catch (e) { raf = null }
+        function isVisible() {
+          try { return typeof document === 'undefined' || document.visibilityState !== 'hidden' } catch (e) { return true }
+        }
+        function measure() {
+          var w = 0
+          var h = 0
+          try {
+            if (typeof canvas.getBoundingClientRect === 'function') {
+              var rect = canvas.getBoundingClientRect()
+              if (rect) { w = rect.width || 0; h = rect.height || 0 }
+            }
+          } catch (e) { /* ignore */ }
+          if (!w) w = canvas.clientWidth || canvas.offsetWidth || 640
+          if (!h) h = canvas.clientHeight || canvas.offsetHeight || 96
+          w = Math.max(1, Math.round(w))
+          h = Math.max(1, Math.round(h))
+          var dpr = 1
+          try { dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1) } catch (e) { dpr = 1 }
+          var pw = Math.round(w * dpr)
+          var ph = Math.round(h * dpr)
+          if (size.w !== w || size.h !== h || canvas.width !== pw || canvas.height !== ph) {
+            size.w = w
+            size.h = h
+            canvas.width = pw
+            canvas.height = ph
+          }
+          try { if (typeof ctx.setTransform === 'function') ctx.setTransform(dpr, 0, 0, dpr, 0, 0) } catch (e) { /* ignore */ }
+        }
+        function paint() {
+          if (disposed) return
+          measure()
+          if (skin === 'aurora') drawAuroraSkin(ctx, size.w, size.h, t0, fxStateRef.current)
+          else drawMatrixSkin(ctx, size.w, size.h, t0, fxStateRef.current)
+        }
+        var reduced = false
+        try {
+          reduced = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        } catch (e) { reduced = false }
+        function frame(now) {
+          rafId = null
+          if (disposed) return
+          var ts = typeof now === 'number' ? now : Date.now()
+          if (!last) last = ts
+          var dt = Math.min(0.1, Math.max(0, (ts - last) / 1000))
+          last = ts
+          acc += dt
+          if (acc >= 0.033) {
+            t0 += acc
+            acc = 0
+            paint()
+          }
+          if (!disposed && raf && isVisible()) rafId = raf(frame)
+        }
+        function stop() {
+          if (rafId != null) {
+            try {
+              if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(rafId)
+              else if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId)
+            } catch (e) { /* ignore */ }
+          }
+          rafId = null
+        }
+        function start() {
+          if (disposed || reduced || !raf || rafId != null) return
+          last = 0
+          acc = 0
+          rafId = raf(frame)
+        }
+        var ro = null
+        if (typeof ResizeObserver === 'function') {
+          try { ro = new ResizeObserver(function () { paint() }); ro.observe(canvas) } catch (e) { ro = null }
+        }
+        function onVis() {
+          if (isVisible()) { if (reduced) paint(); else start() }
+          else stop()
+        }
+        function onResize() { paint() }
+        paint()
+        fxCtlRef.current = { redraw: function () { if (!disposed) paint() } }
+        start()
+        try {
+          if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') document.addEventListener('visibilitychange', onVis)
+          if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('resize', onResize)
+        } catch (e) { /* ignore */ }
+        return function () {
+          disposed = true
+          stop()
+          fxCtlRef.current = null
+          try { if (ro && typeof ro.disconnect === 'function') ro.disconnect() } catch (e) { /* ignore */ }
+          try {
+            if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') document.removeEventListener('visibilitychange', onVis)
+            if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize)
+          } catch (e) { /* ignore */ }
+        }
+      }, [fxActive0, skin0])
+
+      // 实况状态 / 百分比变化时让画布立刻重绘一帧（减少动效模式下没有动画循环，靠它更新静态画面）。
+      React.useEffect(function () {
+        var ctl = fxCtlRef.current
+        if (ctl && typeof ctl.redraw === 'function') ctl.redraw()
+      }, [fxSig0])
 
       React.useEffect(function () {
         if (!sid) { setData(null); return undefined }
@@ -1023,6 +1604,7 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
       var toneClass = 'is-' + tone
       var stateText = dockStateText(live, state)
       var percent = state === 'delivered' ? 100 : clampPct(live.percent)
+      fxStateRef.current = { state: state, percent: percent, tone: tone, skin: skin0 }
       var basisText = '实况进展'
       var basisTitle = '进度来自当前真实会话的本轮实况（待办完成度 / 阶段基数 / 交付物），不读演示数据，不依赖其他插件'
       var details = []
@@ -1289,6 +1871,7 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
         'data-collapsed': collapsed ? 'true' : 'false'
       },
       h('div', { className: 'pd-dock-bar', role: 'group', 'aria-label': '会话进度' },
+        skin0 ? h('canvas', { key: 'fx', ref: fxRef, className: 'pd-dock-fx pd-dock-fx-' + skin0, 'aria-hidden': 'true' }) : null,
         h('div', { className: 'pd-dock-top' },
           h('button', {
             type: 'button',

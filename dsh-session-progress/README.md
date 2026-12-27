@@ -22,9 +22,9 @@
 | 本轮出错想知道原因与下一步 | **错误诊断**：保留宿主结构化错误码（如 `RATE_LIMIT`、`AUTH`、`CONTEXT_WINDOW_EXCEEDED`），给出「类别 + 原因 + 结论 + 能否重试」，轮末提示条与进度条同步展示 |
 | 想停下、丢弃队列、重启后接着做 | **会话控制**：进度条操作区直接点「暂停」「终止」「继续」；宿主或客户端重启、任务失败/截断后，无需在会话里再输入命令 |
 | 结束后想回看或转发 | **每轮结束提示条**（本轮结束 / 已交付 / 出错 / 已中断 / 输出截断，附用时、工具次数等）与**一键复制纯文本进展摘要** |
-| 界面不合口味或与原生面板重复 | 点标题/箭头**收成单行**；**可逆接管原生任务清单**；**5 套主题**与 **7 个显示开关**（ETA、复杂度、节点时间、子智能体、遥测、健康信号、接管任务清单） |
+| 界面不合口味或与原生面板重复 | 点标题/箭头**收成单行**；**可逆接管原生任务清单**；**8 套主题**（5 套静态配色 + 3 套动效皮肤：极光流 `aurora` / 点阵星云 `matrix` / 液态金属 `chrome`）与 **7 个显示开关**（ETA、复杂度、节点时间、子智能体、遥测、健康信号、接管任务清单） |
 
-**附带内容**：一个 Cordis Host 服务（`sessionProgress`）与 4 条本机路由（只读的 `/live`、`/turn`、`/stream`，SSE 失败自动回退轮询；控制用的 `POST /control`）、零依赖的事件解析与推算引擎、纯函数错误诊断层、会话控制层、对话页客户端（进度条 + 轮末提示条）、插件图标、bundle 注册补丁、69 项单测与 CI 配置。
+**附带内容**：一个 Cordis Host 服务（`sessionProgress`）与 4 条本机路由（只读的 `/live`、`/turn`、`/stream`，SSE 失败自动回退轮询；控制用的 `POST /control`）、零依赖的事件解析与推算引擎、纯函数错误诊断层、会话控制层、对话页客户端（进度条 + 轮末提示条）、插件图标、bundle 注册补丁、71 项单测与 CI 配置。
 
 **它不是什么**：不是 DSH 官方插件；不注册模型工具、不改 agent-loop、不直接写会话日志；控制动作只通过宿主公开服务（`sessionController`、`goals`、`subagents`、`sessionAutoResume`）完成，「继续」在原生重试不可用时会向该会话投递一条带固定来源的续做消息；不建任务库、不发起外部网络请求、不上传数据；无第三方运行时依赖。进度、ETA 与健康分均为启发式展示，不代表交付承诺或质量结论。
 
@@ -47,7 +47,7 @@ DSH 会话进度插件 `dsh-session-progress-plugin`，只做「真实会话实�
 - **已用时长与预计完成时刻（ETA）**：只在运行中给出 `etaMs / etaText / etaAt / etaBasis / etaBasisLabel / etaOverdue`，依据优先级 `plan`（计划逐节点推算）→ `history`（最近 5 个已完成轮次平均用时）→ `stage`（阶段经验值 × 任务复杂度倍率）；超过估算标记 `etaOverdue=true`，结束后只保留本轮实际用时。
 - **任务复杂度识别** `live.complexity = { key, label, multiplier, score, factors }`：`light 轻量 ×0.7` / `moderate 中等 ×1` / `complex 复杂 ×1.35` / `heavy 重型 ×1.75`；评分只使用本轮可观测信号（计划工程量、代码改动量、委派数量、需求措辞），`factors` 写明依据。复杂度不改变真实进度百分比，只用于阶段粗估兜底与提示。
 - **子智能体逐个进度**：`/live` 走 `liveWithAgents`——增量扫描会话日志头（`origin:"subagent"` + `parentSession`，`subagent/descriptor.label` 作角色名），只纳入本轮开始至结束/现在创建的直接子会话，汇总 `live.agents[]` 与 `live.agentTotal / agentActive`，并重算复杂度；运行中的子智能体剩余用时之和并入父会话 ETA，结束后只保留在列表中。索引按工作区增量、8 秒节流、只解压日志头前 48KB、每批并发 ≤ 8。
-- **主题与显示设置**：齿轮按钮在进度条卡片内部展开设置面板（非浮层）。5 套主题：`auto` 跟随 DSH（默认，只取宿主语义变量）/ `ink` 墨蓝 / `paper` 暖纸 / `forest` 松林 / `dusk` 暮霞，通过根节点 `data-pd-theme` 切换自有 CSS 变量。显示开关（`PREF_TOGGLES`）7 个：预计完成时刻 `showEta`、任务复杂度 `showComplexity`、节点时间 `showNodeTimes`、子智能体 `showAgents`、本轮遥测 `showTelemetry`、健康信号 `showHealth`、接管任务清单 `takeover`。偏好存 `localStorage` 的 `dsh-session-progress:prefs:v1`：`{ theme, showEta, showComplexity, showNodeTimes, showAgents, showTelemetry, showHealth, takeover, collapsed }`，默认 `auto`、各开关 `true`、`collapsed:false`；读取失败回退默认值。样式与 id 全部限定在自有 `pd-dock*` / `pd-turn-end*` 类名内。
+- **主题与显示设置**：齿轮按钮在进度条卡片内部展开设置面板（非浮层）。8 套主题：`auto` 跟随 DSH（默认，只取宿主语义变量）/ `ink` 墨蓝 / `paper` 暖纸 / `forest` 松林 / `dusk` 暮霞，以及三套**独立动效皮肤**（各有特色、可单独切换，不改控制/诊断/无障碍结构）：**`aurora` 极光流**——旋转极光边框、进度轨流动光带、`<canvas>` 实时渲染极光幕布（多层光带 + 星点，2D Canvas 零依赖）；**`matrix` 点阵星云**——进度轨点阵闪耀、`<canvas>` 实时点阵星云（发光格点 + 扫描波 + 数据雨，暗色发光 / 浅色点彩自动适配）；**`chrome` 液态金属**——金属扫光边框、标题与进度填充的流光渐变，纯 CSS 零画布。画布 `aria-hidden="true"`，`prefers-reduced-motion` 下停用画布与装饰动画；画布由 `requestAnimationFrame` 驱动，卸载时取消。通过根节点 `data-pd-theme` 切换自有 CSS 变量。显示开关（`PREF_TOGGLES`）7 个：预计完成时刻 `showEta`、任务复杂度 `showComplexity`、节点时间 `showNodeTimes`、子智能体 `showAgents`、本轮遥测 `showTelemetry`、健康信号 `showHealth`、接管任务清单 `takeover`。偏好存 `localStorage` 的 `dsh-session-progress:prefs:v1`：`{ theme, showEta, showComplexity, showNodeTimes, showAgents, showTelemetry, showHealth, takeover, collapsed }`，默认 `auto`、各开关 `true`、`collapsed:false`；`theme` 只接受 `THEMES` 白名单内取值，读取失败回退默认值。样式与 id 全部限定在自有 `pd-dock*` / `pd-turn-end*` 类名内。
 - **每轮结束提示条**（`conversation.chat.turnTail` 槽位）：对话流每轮末尾显示 本轮任务结束 / 已交付 / 出错 / 已中断 / 输出截断，带轮次号、用时、工具调用次数、待办完成度、产物数与错误摘要；出错/中止时展示诊断（错误码、原因、结论、结论徽标），并在可继续时提供「继续 / 重试并继续」按钮；数据来自 `/turn?sessionId=…&turn=N`，只算到该轮结束。
 
 ## 结构
@@ -104,7 +104,7 @@ npm test
 node --check client.js && node --check index.js && node --check control.js && node --check shared/activity.js && node --check shared/diagnosis.js
 ```
 
-全部使用 Node 内置测试运行器 + 假 React/假 HTTP 运行时，不需要真实浏览器或真实会话。当前共 **69 项**（activity 27、live 5、dock 21、control 16）。
+全部使用 Node 内置测试运行器 + 假 React/假 HTTP 运行时，不需要真实浏览器或真实会话。当前共 **71 项**（activity 27、live 5、dock 23、control 16）。
 
 ## 前沿能力（2026-12-26 升级）
 
@@ -115,7 +115,7 @@ node --check client.js && node --check index.js && node --check control.js && no
 - **SSE 实时推送**：`/stream` 已如上所述；`/live` 轮询保留为兜底。
 - **复制进展摘要**：顶栏 `pd-dock-copy` 按钮一键复制纯文本进展摘要（标题、状态、百分比、ETA、进展线、遥测、健康提醒、子智能体），成功 1.6 秒内显示勾选态。
 - **显示偏好**：设置面板含主题皮肤与 7 个开关（见上），连同 `collapsed` 一起存于 `dsh-session-progress:prefs:v1`。
-- **测试**：`tests/` 共 69 项（activity 27 + live 5 + dock 21 + control 16），全部通过。Host 路由共 4 条：`/live`、`/stream`、`/turn`、`/control`。
+- **测试**：`tests/` 共 71 项（activity 27 + live 5 + dock 23 + control 16），全部通过。Host 路由共 4 条：`/live`、`/stream`、`/turn`、`/control`。
 
 ## 会话控制与错误诊断（v0.4.0）
 

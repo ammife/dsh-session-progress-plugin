@@ -1,10 +1,10 @@
 {
   "name": "dsh-session-progress-plugin",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "private": false,
   "license": "SEE LICENSE IN LICENSE",
   "author": "ammife",
-  "description": "DSH 会话进度插件（非官方社区会话插件）：只读真实会话事件，在对话页显示本轮进度条、阶段、预计完成时刻、本轮遥测、健康信号、子智能体进度与轮末小结；支持会话暂停/终止/继续（含重启后继续）与错误原因诊断，并可逆接管原生任务清单。",
+  "description": "DSH 会话进度插件（非官方社区会话插件）：只读真实会话事件，在对话页显示本轮进度条、阶段、预计完成时刻、本轮遥测、健康信号、子智能体进度与轮末小结；支持会话暂停/终止/继续（含重启后继续）与错误原因诊断，自带 8 套主题（含极光流 / 点阵星云 / 液态金属三套动效皮肤），并可逆接管原生任务清单。",
   "homepage": "https://github.com/ammife/dsh-session-progress-plugin#readme",
   "bugs": {
     "url": "https://github.com/ammife/dsh-session-progress-plugin/issues"
@@ -25,7 +25,10 @@
     "subagent",
     "pause",
     "resume",
-    "diagnosis"
+    "diagnosis",
+    "theme",
+    "canvas",
+    "animation"
   ],
   "type": "module",
   "main": "index.js",

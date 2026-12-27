@@ -2,6 +2,26 @@
 
 本项目的所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.5.0] - 2026-12-27
+
+### 新增
+
+- **三套独立动效皮肤**（可与原有 5 套配色并存的 `THEMES` 共 8 套，`data-pd-theme` 切换，偏好仍存 `dsh-session-progress:prefs:v1`，白名单校验）：
+  - **极光流 `aurora`**：旋转极光边框（`@property --pd-aurora-angle` 驱动 `conic-gradient` 扫光）、进度轨流动光带，以及 `<canvas>` 实时绘制的极光幕布（多层彩色光带 + 星点，2D Canvas 零依赖，按 dock 尺寸与 DPR 自适应）。
+  - **点阵星云 `matrix`**：进度轨点阵闪耀、`<canvas>` 实时点阵星云（发光格点 + 扫描波 + 数据雨，亮/暗主题自动切换发光 / 点彩配色）。
+  - **液态金属 `chrome`**：金属扫光边框、标题与进度填充的流光渐变，纯 CSS 零画布。
+- 画布 `aria-hidden="true"`、`pointer-events:none`，不参与命中测试与无障碍树；`prefers-reduced-motion: reduce` 时停用画布与装饰动画；组件卸载 / 切换到其它主题时取消动画帧并清理；仅极/点阵动效皮肤渲染画布，不改变任何控制按钮、诊断块、轮末提示条与无障碍属性。
+- 可编辑预览页 `design/preview/v0.5-skins-preview.html`（直接加载真实 `client.js` 与真实 CSS/画布绘制代码）与实拍图 `design/v0.5-skins-preview.png`。
+
+### 测试
+
+- `tests/dock.test.mjs` 新增 2 项回归测试（共 23 项，总 71 项）：三套动效皮肤正常运行状态下均渲染画布（`aria-hidden`、带绘制内容）、`prefers-reduced-motion` 时可正常渲染不报错、暂停态仍出现「继续」按钮与诊断块且不出现「暂停/终止」、旧主题 `paper` 不渲染画布；切换主题会取消上一主题的动画帧。
+- 假 React 运行时补齐 `canvas` 节点与 `getContext('2d')` 录制桩、`matchMedia`、`requestAnimationFrame/cancelAnimationFrame`，不依赖真实浏览器。
+
+### 文档
+
+- 根 `README.md` 与包 `README.md` 同步：主题数 5→8（列明三套动效皮肤与降级行为）、测试数 69→71（activity 27 / live 5 / dock 23 / control 16）、偏好 `theme` 可选取值；`package.json` 版本升至 0.5.0，描述与关键词同步。
+
 ## [0.4.1] - 2026-12-27
 
 ### 修复
