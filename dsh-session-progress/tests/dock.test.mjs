@@ -25,6 +25,7 @@ function createRuntime() {
       restore() { canvasState.calls.push('restore') },
       fillRect() { canvasState.calls.push('fillRect') },
       beginPath() {}, moveTo() {}, lineTo() {}, closePath() {},
+      translate() {}, rotate() {}, arc() {}, ellipse() {},
       fill() { canvasState.calls.push('fill') },
       stroke() { canvasState.calls.push('stroke') },
       createLinearGradient() { canvasState.calls.push('linear'); return g },
@@ -796,6 +797,8 @@ test('设置面板：齿轮打开面板，切换主题写到 data-pd-theme，开
   await flush()
   try {
     assert.equal(rt.tree.props['data-pd-theme'], 'auto', '默认跟随 DSH')
+    assert.equal(rt.tree.props['data-pd-font-size'], 'md', '插件字体默认标准字号')
+    assert.equal(rt.tree.props['data-pd-font-weight'], 'auto', '插件字体默认跟随主题字重层级')
     assert.equal(find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-settings'), null, '默认收起设置面板')
     const gear = find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-gear')
     assert.ok(gear, '应有一个很小的设置按钮，不占进度条主体空间')
@@ -810,10 +813,18 @@ test('设置面板：齿轮打开面板，切换主题写到 data-pd-theme，开
     assert.ok(panel, '点齿轮后展开设置面板')
     assert.equal(panel.props.id, 'pd-dock-settings')
     assert.equal(find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-gear').props['aria-expanded'], 'true')
-    const themeButtons = ['auto', 'ink', 'paper', 'forest', 'dusk'].map((k) => find(rt.tree, (n) => n.props && n.props['data-theme'] === k))
-    assert.ok(themeButtons.every(Boolean), '应提供全部 5 套主题')
+    const themeButtons = ['auto', 'ink', 'eclipse', 'forest', 'dusk'].map((k) => find(rt.tree, (n) => n.props && n.props['data-theme'] === k))
+    assert.ok(themeButtons.every(Boolean), '应保留原有静态主题并提供新的设计主题')
     assert.equal(themeButtons[0].props['aria-checked'], 'true')
     assert.equal(themeButtons[1].props['aria-checked'], 'false')
+    for (const key of ['sm', 'md', 'lg']) {
+      assert.ok(find(rt.tree, (n) => n.props && n.props['data-font-size'] === key), '应提供插件字号选项 ' + key)
+    }
+    for (const key of ['auto', 'regular', 'medium', 'bold']) {
+      assert.ok(find(rt.tree, (n) => n.props && n.props['data-font-weight'] === key), '应提供插件字重选项 ' + key)
+    }
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-font-size'] === 'md').props['aria-checked'], 'true')
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-font-weight'] === 'auto').props['aria-checked'], 'true')
 
     // 切到墨蓝主题
     themeButtons[1].props.onClick({})
@@ -822,7 +833,17 @@ test('设置面板：齿轮打开面板，切换主题写到 data-pd-theme，开
     assert.match(rt.tree.props.className, /\bpd-dock\b/, '主题通过根节点 data-pd-theme 生效，样式只作用于进度条')
     assert.equal(find(rt.tree, (n) => n.props && n.props['data-theme'] === 'ink').props['aria-checked'], 'true')
     assert.equal(find(rt.tree, (n) => n.props && n.props['data-theme'] === 'auto').props['aria-checked'], 'false')
-    assert.deepEqual(JSON.parse(storage.data['dsh-session-progress:prefs:v1']), { theme: 'ink', showEta: true, showComplexity: true, showNodeTimes: true, showAgents: true, showTelemetry: true, showHealth: true, takeover: true, collapsed: false })
+
+    // 调整全插件字号与字重：根节点偏好属性驱动所有插件字体，不再只作用于百分比
+    find(rt.tree, (n) => n.props && n.props['data-font-size'] === 'lg').props.onClick({})
+    await flush()
+    find(rt.tree, (n) => n.props && n.props['data-font-weight'] === 'bold').props.onClick({})
+    await flush()
+    assert.equal(rt.tree.props['data-pd-font-size'], 'lg')
+    assert.equal(rt.tree.props['data-pd-font-weight'], 'bold')
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-font-size'] === 'lg').props['aria-checked'], 'true')
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-font-weight'] === 'auto').props['aria-checked'], 'false')
+    assert.deepEqual(JSON.parse(storage.data['dsh-session-progress:prefs:v1']), { theme: 'ink', fontSize: 'lg', fontWeight: 'bold', showEta: true, showComplexity: true, showNodeTimes: true, showAgents: true, showTelemetry: true, showHealth: true, takeover: true, collapsed: false })
 
     // 关掉「预计完成时刻」：ETA 药丸消失、开关 aria-pressed=false
     const etaToggle = find(rt.tree, (n) => n.props && n.props['data-pref'] === 'showEta')
@@ -846,6 +867,8 @@ test('设置面板：齿轮打开面板，切换主题写到 data-pd-theme，开
   await flush()
   try {
     assert.equal(rt2.tree.props['data-pd-theme'], 'ink', '刷新后主题仍是上次选的墨蓝')
+    assert.equal(rt2.tree.props['data-pd-font-size'], 'lg', '刷新后保留插件字号')
+    assert.equal(rt2.tree.props['data-pd-font-weight'], 'bold', '刷新后保留插件字重')
     assert.equal(find(rt2.tree, (n) => n.props && n.props.className === 'pd-dock-settings'), null, '刷新后设置面板默认仍收起')
   } finally {
     rt2.unmount()
@@ -861,6 +884,112 @@ test('设置面板：齿轮打开面板，切换主题写到 data-pd-theme，开
     assert.ok(find(rt3.tree, (n) => n.props && n.props.className === 'pd-dock-gear'), 'localStorage 不可用时仍能渲染设置按钮')
   } finally {
     rt3.unmount()
+  }
+})
+
+test('全插件字体样式：所有文字字号随偏好缩放、字重可全局覆盖，旧版进度数字偏好自动迁移，非法值回退默认', async () => {
+  const storage = memoryStorage()
+  storage.setItem('dsh-session-progress:prefs:v1', JSON.stringify({ fontSize: 'huge', fontWeight: 'black', pctSize: 'lg', pctWeight: 'bold' }))
+  const server = makeServer({
+    live: { state: 'running', stateLabel: '进行中', percent: 64, phase: 'coding', phaseLabel: '编码实现中', turnNo: 1 }
+  })
+  const { registrations, kit, createdStyles } = loadPlugin(server.fetchImpl, undefined, storage)
+  const rt = mount(kit, registrations['conversation.input.dock'].comp, { sessionId: 'sid-pct-style' })
+  await flush()
+  try {
+    assert.equal(rt.tree.props['data-pd-font-size'], 'md', '新字号字段非法时回退标准，不让旧字段越权')
+    assert.equal(rt.tree.props['data-pd-font-weight'], 'auto', '新字重字段非法时回退默认层级')
+  } finally {
+    rt.unmount()
+  }
+  const css = createdStyles.map((el) => el.textContent).join('\n')
+
+  // 每一个字号 token 都乘以全插件系数，且缩放发生在宿主字号 clamp 之后，任何层级都不会被上限卡住
+  const fontTokens = css.split('\n').map((line) => line.trim()).filter((line) => /^--pd-fs-[a-z0-9-]+:/.test(line))
+  assert.ok(fontTokens.length >= 15, '字号层级保持完整的 15+ 个 token')
+  assert.ok(fontTokens.every((line) => line.includes('var(--pd-font-scale,1)')), '所有字号 token 必须随全插件字号偏好缩放')
+  assert.match(css, /--pd-fs-tiny:calc\(clamp\(8px,calc\(var\(--pd-font-base\) \* \.643\),12px\) \* var\(--pd-font-scale,1\)\)/)
+  assert.match(css, /--pd-fs-title:calc\(clamp\(12px,calc\(var\(--pd-font-base\) \* 1\),17px\) \* var\(--pd-font-scale,1\)\)/)
+  assert.match(css, /--pd-fs-pct:calc\(clamp\(12px,calc\(var\(--pd-font-base\) \* 1\.036\),18px\) \* var\(--pd-font-scale,1\)\)/)
+  assert.match(css, /--pd-fs-pct-aurora:calc\(clamp\(14px,calc\(var\(--pd-font-base\) \* 1\.321\),23px\) \* var\(--pd-font-scale,1\)\)/)
+  assert.match(css, /--pd-fs-pct-matrix:calc\(clamp\(14px,calc\(var\(--pd-font-base\) \* 1\.25\),22px\) \* var\(--pd-font-scale,1\)\)/)
+  assert.match(css, /--pd-fs-pct-chrome:calc\(clamp\(15px,calc\(var\(--pd-font-base\) \* 1\.393\),24px\) \* var\(--pd-font-scale,1\)\)/)
+
+  // 进度条和轮末提示条共用同一套全插件大小/字重偏好
+  assert.match(css, /\.pd-dock\[data-pd-font-size="sm"\],\.pd-turn-end\[data-pd-font-size="sm"\]\{--pd-font-scale:\.9\}/)
+  assert.match(css, /\.pd-dock\[data-pd-font-size="md"\],\.pd-turn-end\[data-pd-font-size="md"\]\{--pd-font-scale:1\}/)
+  assert.match(css, /\.pd-dock\[data-pd-font-size="lg"\],\.pd-turn-end\[data-pd-font-size="lg"\]\{--pd-font-scale:1\.12\}/)
+  assert.match(css, /\.pd-dock\[data-pd-font-weight="regular"\],\.pd-turn-end\[data-pd-font-weight="regular"\]\{--pd-font-weight-fixed:400\}/)
+  assert.match(css, /\.pd-dock\[data-pd-font-weight="medium"\],\.pd-turn-end\[data-pd-font-weight="medium"\]\{--pd-font-weight-fixed:550\}/)
+  assert.match(css, /\.pd-dock\[data-pd-font-weight="bold"\],\.pd-turn-end\[data-pd-font-weight="bold"\]\{--pd-font-weight-fixed:700\}/)
+  for (const scope of ['.pd-dock', '.pd-turn-end']) {
+    for (const key of ['regular', 'medium', 'bold']) {
+      assert.ok(css.includes(scope + '[data-pd-font-weight="' + key + '"] *'), '字重覆盖应作用于 ' + scope + ' 的所有文字节点')
+    }
+  }
+  assert.ok(css.includes('font-weight:var(--pd-font-weight-fixed)!important'), '固定字重偏好需要覆盖主题与层级原有字重')
+  assert.doesNotMatch(css, /--pd-pct-scale/, '旧的百分比专用缩放变量应清理')
+
+  // 默认状态仍保留主题百分比层级，不破坏原有主题排版
+  assert.match(css, /\.pd-dock-pct\{[^}]*font-weight:var\(--pd-pct-weight\);font-size:var\(--pd-fs-pct\)/)
+  assert.match(css, /\.pd-dock\[data-pd-theme="matrix"\]\{[\s\S]*?--pd-pct-weight-default:400;/)
+  assert.match(css, /\.pd-dock\[data-pd-theme="abyss"\]\{[\s\S]*?--pd-pct-weight-default:300;/)
+  for (const key of ['aurora', 'matrix', 'chrome', 'eclipse', 'abyss', 'velvet', 'celadon']) {
+    assert.match(css, new RegExp('\\.pd-dock\\[data-pd-theme="' + key + '"\\] \\.pd-dock-pct\\{[\\s\\S]*?font-weight:var\\(--pd-pct-weight\\)'))
+  }
+
+  // v0.6.4 存下的 pctSize/pctWeight 继续生效，并在下次保存时写为新字段
+  const legacyStorage = memoryStorage()
+  legacyStorage.setItem('dsh-session-progress:prefs:v1', JSON.stringify({ pctSize: 'lg', pctWeight: 'bold' }))
+  const legacy = loadPlugin(server.fetchImpl, undefined, legacyStorage)
+  const legacyRt = mount(legacy.kit, legacy.registrations['conversation.input.dock'].comp, { sessionId: 'sid-pct-style' })
+  await flush()
+  try {
+    assert.equal(legacyRt.tree.props['data-pd-font-size'], 'lg', '旧版大字号迁移为全插件大字号')
+    assert.equal(legacyRt.tree.props['data-pd-font-weight'], 'bold', '旧版加粗迁移为全插件加粗')
+  } finally {
+    legacyRt.unmount()
+  }
+})
+
+test('全插件字体偏好：设置改变后，已经显示的轮末提示条同步更新字号与字重', async () => {
+  const storage = memoryStorage()
+  const server = makeServer({
+    live: { state: 'running', stateLabel: '进行中', percent: 40, phase: 'coding', phaseLabel: '编码实现中', turnNo: 1 }
+  })
+  const fetchImpl = (url, options) => {
+    if (String(url).includes('/plugins/dsh-session-progress/turn')) {
+      return Promise.resolve({
+        ok: true, status: 200,
+        json: () => Promise.resolve({
+          ok: true, found: true,
+          summary: { state: 'delivered', stateLabel: '已交付', turnNo: 3, turnDurationMs: 1200 },
+          control: { available: true, canPause: false, canTerminate: false, canContinue: false }
+        })
+      })
+    }
+    return server.fetchImpl(url, options)
+  }
+  const { registrations, kit } = loadPlugin(fetchImpl, undefined, storage)
+  const dockRt = mount(kit, registrations['conversation.input.dock'].comp, { sessionId: 'sid-font-sync' })
+  const tailRt = mount(kit, registrations['conversation.chat.turnTail'].comp, { sessionId: 'sid-font-sync', turn: { turn: 3 } })
+  await flush()
+  try {
+    assert.equal(tailRt.tree.props['data-pd-font-size'], 'md', '轮末提示条默认标准字号')
+    assert.equal(tailRt.tree.props['data-pd-font-weight'], 'auto', '轮末提示条默认保留主题字重层级')
+    find(dockRt.tree, (n) => n.props && n.props.className === 'pd-dock-gear').props.onClick({})
+    await flush()
+    find(dockRt.tree, (n) => n.props && n.props['data-font-size'] === 'lg').props.onClick({})
+    await flush()
+    find(dockRt.tree, (n) => n.props && n.props['data-font-weight'] === 'medium').props.onClick({})
+    await flush()
+    assert.equal(tailRt.tree.props['data-pd-font-size'], 'lg', '轮末提示条即时跟随全插件字号')
+    assert.equal(tailRt.tree.props['data-pd-font-weight'], 'medium', '轮末提示条即时跟随全插件字重')
+    assert.equal(dockRt.tree.props['data-pd-font-size'], 'lg')
+    assert.equal(dockRt.tree.props['data-pd-font-weight'], 'medium')
+  } finally {
+    dockRt.unmount()
+    tailRt.unmount()
   }
 })
 
@@ -1002,7 +1131,7 @@ test('进度条可以像 DSH 原生任务条一样收缩：点标题或箭头收
     assert.ok(byClass('pd-dock-foot-note'), '展开时渲染脚注')
     const css = createdStyles.map((s) => s.textContent).join('\n')
     assert.match(css, /\.pd-dock\.is-collapsed \.pd-dock-collapse svg\{transform:rotate\(180deg\)\}/)
-    assert.match(css, /\.pd-dock\.is-collapsed \.pd-dock-bar\{padding:7px 12px\}/)
+    assert.match(css, /\.pd-dock\.is-collapsed \.pd-dock-bar\{padding:calc\(var\(--pd-bar-py\) - 3px\) var\(--pd-bar-px\)\}/)
     const t1 = byClass('pd-dock-collapse')
     assert.equal(t1.props.type, 'button')
     assert.equal(t1.props['aria-expanded'], 'true')
@@ -1386,7 +1515,7 @@ test('三套动效皮肤：极光流 / 点阵星云 / 液态金属可在设置�
     assert.ok(first.kit.canvasState.calls.includes('linear'), '极光流画渐变波带')
     assert.ok(first.kit.canvasState.calls.filter((c) => c === 'stroke').length >= 3, '三条波带各有一条波峰描边')
 
-    // B 点阵星云：同一挂载点换成 matrix 画布，开始画点阵（大量 fillRect）
+    // B 点阵星云：同一挂载点换成 matrix 画布，开始画旋转星点（大量 fillRect，但不再是规则点阵网格）
     find(rt.tree, (n) => n.props && n.props['data-theme'] === 'matrix').props.onClick({})
     await flush()
     assert.equal(rt.tree.props['data-pd-theme'], 'matrix')
@@ -1395,7 +1524,7 @@ test('三套动效皮肤：极光流 / 点阵星云 / 液态金属可在设置�
     assert.equal(canvas.props.className, 'pd-dock-fx pd-dock-fx-matrix')
     assert.equal(first.kit.canvasState.canvases.length, 2)
     const rectCount = first.kit.canvasState.calls.filter((c) => c === 'fillRect').length
-    assert.ok(rectCount > 100, '点阵星云绘制了大量点阵单元（实际 ' + rectCount + ' 次 fillRect）')
+    assert.ok(rectCount > 100, '点阵星云绘制了大量星点（实际 ' + rectCount + ' 次 fillRect）')
 
     // C 液态金属：纯 CSS 皮肤，不创建画布
     find(rt.tree, (n) => n.props && n.props['data-theme'] === 'chrome').props.onClick({})
@@ -1436,6 +1565,73 @@ test('三套动效皮肤：极光流 / 点阵星云 / 液态金属可在设置�
     assert.equal(rt3.tree.props['data-pd-theme'], 'auto', '未知主题键回退跟随 DSH')
   } finally {
     rt3.unmount()
+  }
+})
+
+test('四套低亮动效主题：日蚀 / 深海 / 夜莓 / 青瓷可切换、持久化，各有独立画布与排版；旧主题已移除', async () => {
+  const storage = memoryStorage()
+  const server = makeServer({
+    live: { state: 'running', stateLabel: '进行中', percent: 63, phase: 'coding', phaseLabel: '编码实现中', turnNo: 2, todoDone: 2, todoTotal: 3, todoNow: '验证四套设计主题' }
+  })
+  const first = loadPlugin(server.fetchImpl, undefined, storage)
+  const rt = mount(first.kit, first.registrations['conversation.input.dock'].comp, { sessionId: 'sid-design-themes' })
+  await flush()
+  const labels = { eclipse: '日蚀', abyss: '深海', velvet: '夜莓', celadon: '青瓷' }
+  try {
+    find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-gear').props.onClick({})
+    await flush()
+    for (const key of Object.keys(labels)) {
+      const btn = find(rt.tree, (n) => n.props && n.props['data-theme'] === key)
+      assert.ok(btn, '设置面板应提供设计主题 ' + key)
+      assert.match(textOf(btn), new RegExp(labels[key]))
+    }
+    for (const key of Object.keys(labels)) {
+      find(rt.tree, (n) => n.props && n.props['data-theme'] === key).props.onClick({})
+      await flush()
+      assert.equal(rt.tree.props['data-pd-theme'], key)
+      const canvas = find(rt.tree, (n) => n.type === 'canvas')
+      assert.ok(canvas, key + ' 应渲染自有动效画布')
+      assert.equal(canvas.props.className, 'pd-dock-fx pd-dock-fx-' + key)
+      assert.equal(canvas.props['aria-hidden'], 'true')
+      assert.equal(JSON.parse(storage.data['dsh-session-progress:prefs:v1']).theme, key)
+    }
+  } finally {
+    rt.unmount()
+  }
+
+  const css = first.createdStyles.map((el) => el.textContent).join('\n')
+  for (const key of Object.keys(labels)) {
+    assert.match(css, new RegExp('\\.pd-dock\\[data-pd-theme="' + key + '"\\] \\.pd-dock-bar\\{'))
+    assert.match(css, new RegExp('\\.pd-dock\\[data-pd-theme="' + key + '"\\] \\.pd-dock-title\\{[\\s\\S]*?font-family:var\\(--pd-font-display\\)'))
+    assert.match(css, new RegExp('\\.pd-dock\\[data-pd-theme="' + key + '"\\] \\.pd-dock-pct\\{[\\s\\S]*?font-size:var\\(--pd-fs-'))
+    assert.match(css, new RegExp('\\.pd-dock\\[data-pd-theme="' + key + '"\\] \\.pd-dock-track\\{[\\s\\S]*?height:'))
+  }
+  // 被否决的四套主题与暖纸主题彻底移除；旧的 CSS 扫光 / 颗粒 / 流光 / 扫描动画也不应残留。
+  for (const key of ['editorial', 'noir', 'sorbet', 'acid', 'paper']) {
+    assert.doesNotMatch(css, new RegExp('data-pd-theme="' + key + '"'), '已移除主题 ' + key + ' 不应残留样式')
+  }
+  for (const name of ['pd-editorial-sheen', 'pd-noir-grain', 'pd-noir-sheen', 'pd-sorbet-float', 'pd-sorbet-drift', 'pd-sorbet-sheen', 'pd-acid-scan']) {
+    assert.doesNotMatch(css, new RegExp('@keyframes ' + name), '旧主题动画 ' + name + ' 不应残留')
+  }
+  assert.doesNotMatch(CLIENT_SRC, /editorial|noir|sorbet|acid/, '客户端源码不应再包含旧主题键')
+  assert.doesNotMatch(CLIENT_SRC, /纸刊|午夜场|汽水|青柠信号|暖纸/, '客户端源码不应再包含已移除的主题名称')
+  // 点阵星云改写为画布星空：不再使用规则点阵 / 扫描带 / 进度前沿竖线，也没有 CSS 闪动。
+  assert.match(css, /\.pd-dock\[data-pd-theme="matrix"\] \.pd-dock-bar\{[\s\S]*?border-radius:clamp\(13px,calc\(var\(--pd-font-base\) \* 1\.02\),18px\)/)
+  assert.doesNotMatch(css, /@keyframes pd-matrix-blink/)
+  for (const fn of ['drawMatrixSkin', 'drawEclipseSkin', 'drawAbyssSkin', 'drawVelvetSkin', 'drawCeladonSkin']) {
+    assert.match(CLIENT_SRC, new RegExp('function ' + fn + '\\('))
+  }
+  assert.match(css, /prefers-reduced-motion: reduce\)\{/)
+  assert.match(css, /\.pd-dock-themes\{[\s\S]*?grid-template-columns:repeat\(auto-fit,minmax\(min\(8\.8em,100%\),1fr\)\)/)
+  assert.doesNotMatch(css, /font-size:\s*[0-9.]+px/, '新增主题不得写死像素字号')
+
+  const second = loadPlugin(server.fetchImpl, undefined, storage)
+  const rt2 = mount(second.kit, second.registrations['conversation.input.dock'].comp, { sessionId: 'sid-design-themes' })
+  await flush()
+  try {
+    assert.equal(rt2.tree.props['data-pd-theme'], 'celadon', '刷新后保留上次选择的设计主题')
+  } finally {
+    rt2.unmount()
   }
 })
 
@@ -1667,4 +1863,50 @@ test('三套动效皮肤不劫持控制与无障碍：画布 aria-hidden、控�
   } finally {
     rt.unmount()
   }
+})
+
+test('主题字体与显示比例：复用 DSH 字体和内容字号，不再写死像素字号，并按容器宽度回退', async () => {
+  const storage = memoryStorage()
+  const server = makeServer({
+    live: { state: 'running', stateLabel: '进行中', percent: 58, phase: 'coding', phaseLabel: '编码实现中', turnNo: 2, todoDone: 1, todoTotal: 3, todoNow: '验证大字号排版' }
+  })
+  const first = loadPlugin(server.fetchImpl, undefined, storage)
+  const dock = first.registrations['conversation.input.dock']
+  const rt = mount(first.kit, dock.comp, { sessionId: 'sid-type-scale' })
+  await flush()
+  try {
+    assert.equal(rt.tree.props['data-pd-theme'], 'auto')
+    assert.ok(find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-bar'), '进度条正常挂载')
+  } finally {
+    rt.unmount()
+  }
+  const css = first.createdStyles.map((el) => el.textContent).join('\n')
+
+  // 字体族与内容字号只读宿主公开变量；缺失时仍有可用回退
+  assert.match(css, /\.pd-dock,\.pd-turn-end\{[\s\S]*?--pd-font-sans:var\(--dsw-font-family,var\(--dsh-font-family-text,inherit\)\)/)
+  assert.match(css, /--pd-font-code:var\(--ds-font-family-code,var\(--dsh-font-family-code,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace\)/)
+  assert.match(css, /--pd-font-base:clamp\(12px,var\(--dsh-content-font-size,14px\),18px\)/)
+  assert.match(css, /\.pd-dock\{[\s\S]*?font-family:var\(--pd-font-sans\)/)
+
+  // 进度条、轮末提示条和皮肤内不再有写死的字号；全部经 --pd-fs-* 换算
+  assert.doesNotMatch(css, /font-size:\s*[0-9.]+px/, 'CSS 不应残留固定像素字号')
+  assert.ok((css.match(/font-size:var\(--pd-fs-/g) || []).length >= 54, '原有字号声明全部换算为相对比例')
+  assert.doesNotMatch(css, /font-family:\s*(?:ui-monospace|Consolas|"Cascadia)/, '等宽字体也应跟随宿主变量')
+
+  // 宽度与宿主输入框对齐，并用自身容器宽度而不是窗口宽度做响应式回退
+  assert.match(css, /width:calc\(100% - 2 \* var\(--dsh-composer-side-clearance, 16px\)\)/)
+  assert.match(css, /max-width:var\(--dsh-composer-card-max-width, 912px\)/)
+  assert.match(css, /container-type:inline-size/)
+  assert.match(css, /@container \(max-width: 700px\)/)
+  assert.match(css, /@container \(max-width: 560px\)\{[\s\S]*?\.pd-dock-basis,\.pd-dock-complexity,\.pd-dock-agents\{display:none\}/)
+  assert.match(css, /@container \(max-width: 430px\)\{[\s\S]*?\.pd-dock-settings-key\{flex-basis:100%;min-width:0;line-height:1\.4\}/)
+
+  // 控件高度、皮肤内边距、百分比字号随基准比例变化，三套动效皮肤一并适配
+  assert.match(css, /\.pd-dock-ctl-btn\{[^}]*height:var\(--pd-control\)/)
+  assert.match(css, /\.pd-dock\[data-pd-theme="aurora"\] \.pd-dock-bar\{[\s\S]*?padding:calc\(var\(--pd-bar-py\) \+ 4px\)/)
+  assert.match(css, /\.pd-dock\[data-pd-theme="matrix"\] \.pd-dock-bar\{[\s\S]*?border-radius:clamp\(13px,calc\(var\(--pd-font-base\) \* 1\.02\),18px\)/)
+  assert.match(css, /\.pd-dock\[data-pd-theme="chrome"\] \.pd-dock-bar\{[\s\S]*?padding:calc\(var\(--pd-bar-py\) \+ 4px\)/)
+  assert.match(css, /\.pd-dock\[data-pd-theme="aurora"\] \.pd-dock-pct\{[\s\S]*?font-size:var\(--pd-fs-pct-aurora\)/)
+  assert.match(css, /\.pd-dock\[data-pd-theme="matrix"\] \.pd-dock-pct\{[\s\S]*?font-size:var\(--pd-fs-pct-/)
+  assert.match(css, /\.pd-dock\[data-pd-theme="chrome"\] \.pd-dock-pct\{[\s\S]*?font-size:var\(--pd-fs-pct-chrome\)/)
 })

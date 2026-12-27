@@ -22,9 +22,9 @@
 | 本轮出错想知道原因与下一步 | **错误诊断**：保留宿主结构化错误码（如 `RATE_LIMIT`、`AUTH`、`CONTEXT_WINDOW_EXCEEDED`），给出「类别 + 原因 + 结论 + 能否重试」，轮末提示条与进度条同步展示 |
 | 想停下、丢弃队列、重启后接着做 | **会话控制**：进度条操作区直接点「暂停」「终止」「继续」；宿主或客户端重启、任务失败/截断后，无需在会话里再输入命令 |
 | 结束后想回看或转发 | **每轮结束提示条**（本轮结束 / 已交付 / 出错 / 已中断 / 输出截断，附用时、工具次数等）与**一键复制纯文本进展摘要** |
-| 界面不合口味或与原生面板重复 | 点标题/箭头**收成单行**；**可逆接管原生任务清单**；**8 套主题**（5 套静态配色 + 3 套动效皮肤：极光流 `aurora` / 点阵星云 `matrix` / 液态金属 `chrome`）与 **7 个显示开关**（ETA、复杂度、节点时间、子智能体、遥测、健康信号、接管任务清单） |
+| 界面不合口味或与原生面板重复 | 点标题/箭头**收成单行**；**可逆接管原生任务清单**；**11 套主题**（静态配色：跟随 DSH `auto` / 墨蓝 `ink` / 松林 `forest` / 暮霞 `dusk` + 7 套动效皮肤：极光流 `aurora` / 点阵星云 `matrix` / 液态金属 `chrome` / 日蚀 `eclipse` / 深海 `abyss` / 夜莓 `velvet` / 青瓷 `celadon`）与 **7 个显示开关**（ETA、复杂度、节点时间、子智能体、遥测、健康信号、接管任务清单） |
 
-**附带内容**：一个 Cordis Host 服务（`sessionProgress`）与 4 条本机路由（只读的 `/live`、`/turn`、`/stream`，SSE 失败自动回退轮询；控制用的 `POST /control`）、零依赖的事件解析与推算引擎、纯函数错误诊断层、会话控制层、对话页客户端（进度条 + 轮末提示条）、插件图标、bundle 注册补丁、74 项单测与 CI 配置。
+**附带内容**：一个 Cordis Host 服务（`sessionProgress`）与 4 条本机路由（只读的 `/live`、`/turn`、`/stream`，SSE 失败自动回退轮询；控制用的 `POST /control`）、零依赖的事件解析与推算引擎、纯函数错误诊断层、会话控制层、对话页客户端（进度条 + 轮末提示条）、插件图标、bundle 注册补丁、78 项单测与 CI 配置。
 
 **它不是什么**：不是 DSH 官方插件；不注册模型工具、不改 agent-loop、不直接写会话日志；控制动作只通过宿主公开服务（`sessionController`、`goals`、`subagents`、`sessionAutoResume`）完成，「继续」在原生重试不可用时会向该会话投递一条带固定来源的续做消息；不建任务库、不发起外部网络请求、不上传数据；无第三方运行时依赖。进度、ETA 与健康分均为启发式展示，不代表交付承诺或质量结论。
 
@@ -47,7 +47,7 @@ DSH 会话进度插件 `dsh-session-progress-plugin`，只做「真实会话实�
 - **已用时长与预计完成时刻（ETA）**：只在运行中给出 `etaMs / etaText / etaAt / etaBasis / etaBasisLabel / etaOverdue`，依据优先级 `plan`（计划逐节点推算）→ `history`（最近 5 个已完成轮次平均用时）→ `stage`（阶段经验值 × 任务复杂度倍率）；超过估算标记 `etaOverdue=true`，结束后只保留本轮实际用时。
 - **任务复杂度识别** `live.complexity = { key, label, multiplier, score, factors }`：`light 轻量 ×0.7` / `moderate 中等 ×1` / `complex 复杂 ×1.35` / `heavy 重型 ×1.75`；评分只使用本轮可观测信号（计划工程量、代码改动量、委派数量、需求措辞），`factors` 写明依据。复杂度不改变真实进度百分比，只用于阶段粗估兜底与提示。
 - **子智能体逐个进度**：`/live` 走 `liveWithAgents`——增量扫描会话日志头（`origin:"subagent"` + `parentSession`，`subagent/descriptor.label` 作角色名），只纳入本轮开始至结束/现在创建的直接子会话，汇总 `live.agents[]` 与 `live.agentTotal / agentActive`，并重算复杂度；运行中的子智能体剩余用时之和并入父会话 ETA，结束后只保留在列表中。索引按工作区增量、8 秒节流、只解压日志头前 48KB、每批并发 ≤ 8。
-- **主题与显示设置**：齿轮按钮在进度条卡片内部展开设置面板（非浮层）。8 套主题：`auto` 跟随 DSH（默认，只取宿主语义变量）/ `ink` 墨蓝 / `paper` 暖纸 / `forest` 松林 / `dusk` 暮霞，以及三套**独立动效皮肤**（各有特色、可单独切换，不改控制/诊断/无障碍结构）：**`aurora` 极光流**——旋转极光边框、进度轨流动光带、`<canvas>` 实时渲染极光幕布（多层光带 + 星点，2D Canvas 零依赖）；**`matrix` 点阵星云**——进度轨点阵闪耀、`<canvas>` 实时点阵星云（发光格点 + 扫描波 + 数据雨，暗色发光 / 浅色点彩自动适配）；**`chrome` 液态金属**——金属扫光边框、标题与进度填充的流光渐变，纯 CSS 零画布。画布 `aria-hidden="true"`，`prefers-reduced-motion` 下停用画布与装饰动画；画布由 `requestAnimationFrame` 驱动，卸载时取消。通过根节点 `data-pd-theme` 切换自有 CSS 变量。显示开关（`PREF_TOGGLES`）7 个：预计完成时刻 `showEta`、任务复杂度 `showComplexity`、节点时间 `showNodeTimes`、子智能体 `showAgents`、本轮遥测 `showTelemetry`、健康信号 `showHealth`、接管任务清单 `takeover`。偏好存 `localStorage` 的 `dsh-session-progress:prefs:v1`：`{ theme, showEta, showComplexity, showNodeTimes, showAgents, showTelemetry, showHealth, takeover, collapsed }`，默认 `auto`、各开关 `true`、`collapsed:false`；`theme` 只接受 `THEMES` 白名单内取值，读取失败回退默认值。样式与 id 全部限定在自有 `pd-dock*` / `pd-turn-end*` 类名内。
+- **主题与显示设置**：齿轮按钮在进度条卡片内部展开设置面板（非浮层）。11 套主题：`auto` 跟随 DSH（默认，只取宿主语义变量）/ `ink` 墨蓝 / `forest` 松林 / `dusk` 暮霞，以及 7 套**独立动效皮肤**（不改控制/诊断/无障碍结构）：`aurora` 极光流（旋转极光边框 + `<canvas>` 极光幕布）、`matrix` 点阵星云（深靛星空画布：两团低亮星云、倾斜椭圆星河、缓慢旋转/闪烁的星点；不再使用规则点阵网格与扫描线）、`chrome` 液态金属（纯 CSS 金属扫光）、`eclipse` 日蚀（暖曜石底 + 低亮日冕弧 + 古典衬线）、`abyss` 深海（午夜青蓝 + 焦散线 + 上浮浮游光点）、`velvet` 夜莓（深梅子酒 + 虚焦散景 + 时装衬线）、`celadon` 青瓷（墨玉青 + 铜线开片 + 薄雾楷体）。画布统一由模块级共享 `requestAnimationFrame` 调度：`aria-hidden` 为 true、`prefers-reduced-motion` 时只画静态一帧、页面隐藏/离屏自动停帧；四套新主题也各自拥有独立画布。通过根节点 `data-pd-theme` 切换自有 CSS 变量。**全局字体**同时调整插件内全部文字：字号可选小 / 标准 / 大（×0.9 / ×1 / ×1.12），在宿主字号 clamp 之后整体缩放 `.pd-dock` 与 `.pd-turn-end` 的 15 个 `--pd-fs-*` token；字重可选默认跟随主题 / 常规 400 / 中等 550 / 加粗 700，固定字重统一覆盖两处根节点内文字。显示开关（`PREF_TOGGLES`）7 个：预计完成时刻 `showEta`、任务复杂度 `showComplexity`、节点时间 `showNodeTimes`、子智能体 `showAgents`、本轮遥测 `showTelemetry`、健康信号 `showHealth`、接管任务清单 `takeover`。偏好存 `localStorage` 的 `dsh-session-progress:prefs:v1`：`{ theme, fontSize, fontWeight, showEta, showComplexity, showNodeTimes, showAgents, showTelemetry, showHealth, takeover, collapsed }`，默认 `theme:'auto'`、`fontSize:'md'`、`fontWeight:'auto'`、各开关 `true`、`collapsed:false`；`theme` / `fontSize` / `fontWeight` 只接受各自白名单内取值，读取失败回退默认值；v0.6.4 的旧字段 `pctSize` / `pctWeight` 会作为历史回退继续生效。**主题字体与显示比例**：所有主题与皮肤统一读取 DSH 的文本/代码字体变量和正文内容字号，再按相对比例派生标题、辅助信息、百分比、按钮高度与内边距；不修改宿主字体，也不写死字号。进度条宽度对齐输入框，并按自身容器宽度回退次要信息和设置项。样式与 id 全部限定在自有 `pd-dock*` / `pd-turn-end*` 类名内。
 - **每轮结束提示条**（`conversation.chat.turnTail` 槽位）：对话流每轮末尾显示 本轮任务结束 / 已交付 / 出错 / 已中断 / 输出截断，带轮次号、用时、工具调用次数、待办完成度、产物数与错误摘要；出错/中止时展示诊断（错误码、原因、结论、结论徽标），并在可继续时提供「继续 / 重试并继续」按钮；数据来自 `/turn?sessionId=…&turn=N`，只算到该轮结束。
 
 ## 结构
@@ -91,7 +91,7 @@ DSH 会话进度插件 `dsh-session-progress-plugin`，只做「真实会话实�
 
 在 DSH profile 的 `package.json`（通常位于 `~/.dsh/profiles/<profile>/package.json`）中：
 
-1. `dependencies` 增加 `"dsh-session-progress-plugin": "link:/absolute/path/to/dsh-session-progress-plugin/dsh-session-progress"`（或发布后直接写版本号，如 `"^0.6.0"`）；
+1. `dependencies` 增加 `"dsh-session-progress-plugin": "link:/absolute/path/to/dsh-session-progress-plugin/dsh-session-progress"`（或发布后直接写版本号，如 `"^0.6.5"`）；
 2. `dsh.profile.bundles` 增加 `"dsh-session-progress-plugin"`；
 3. 在 profile 目录执行 `pnpm install`（或由 DSH 插件管理器安装本地路径）；若手工建立链接，`<profile>/node_modules/dsh-session-progress-plugin` 应指向插件的 `dsh-session-progress` 目录；
 4. 重启 DSH 并刷新页面：对话输入框上方显示进度条，每轮末尾显示提示条。
@@ -104,7 +104,7 @@ npm test
 node --check client.js && node --check index.js && node --check control.js && node --check shared/activity.js && node --check shared/diagnosis.js
 ```
 
-全部使用 Node 内置测试运行器 + 假 React/假 HTTP 运行时，不需要真实浏览器或真实会话。当前共 **74 项**（activity 27、live 5、dock 26、control 16）。
+全部使用 Node 内置测试运行器 + 假 React/假 HTTP 运行时，不需要真实浏览器或真实会话。当前共 **78 项**（activity 27、live 5、dock 30、control 16）。
 
 ## 前沿能力（2026-12-26 升级）
 
@@ -114,14 +114,14 @@ node --check client.js && node --check index.js && node --check control.js && no
 - **子智能体逐个进度**：`live.agents[]` 每张卡片显示名称、阶段/状态、百分比与迷你进度条（`[data-agent]`、`[data-agent-state]`），并带 `etaAt/etaOverdue/telemetry/health`；无子智能体时不渲染该区块。
 - **SSE 实时推送**：`/stream` 已如上所述；`/live` 轮询保留为兜底。
 - **复制进展摘要**：顶栏 `pd-dock-copy` 按钮一键复制纯文本进展摘要（标题、状态、百分比、ETA、进展线、遥测、健康提醒、子智能体），成功 1.6 秒内显示勾选态。
-- **显示偏好**：设置面板含主题皮肤与 7 个开关（见上），连同 `collapsed` 一起存于 `dsh-session-progress:prefs:v1`。
-- **测试**：`tests/` 共 74 项（activity 27 + live 5 + dock 26 + control 16），全部通过。Host 路由共 4 条：`/live`、`/stream`、`/turn`、`/control`。
+- **显示偏好**：设置面板含主题皮肤、全局字号/字重与 7 个开关（见上），连同 `collapsed` 一起存于 `dsh-session-progress:prefs:v1`。
+- **测试**：`tests/` 共 78 项（activity 27 + live 5 + dock 30 + control 16），全部通过。Host 路由共 4 条：`/live`、`/stream`、`/turn`、`/control`。
 
-## 兼容性与动效性能（v0.6.0）
+## 兼容性与动效性能（v0.6.1）
 
 ### DSH 0.4.0-rc.1 适配
 
-`package.json` 的 `engines.dsh` 声明兼容范围：`>=0.3.0-rc.5 <0.3.1 || >=0.4.0-rc.1 <0.5.0`。按 DSH 0.4.0-rc.1 发布包源码逐项核对，本插件用到的宿主契约全部保持不变，因此**离线调用无需改动**：
+`package.json` 的 `engines.dsh` 声明兼容范围：`>=0.3.0-rc.5 <0.3.1 || >=0.4.0-rc.1 <0.5.0`。按 DSH 0.4.0-rc.1 发布包源码与实机运行时逐项核对，本插件用到的宿主服务契约保持不变；v0.6.1 额外补齐新版客户端的字体、内容字号与输入框宽度适配：
 
 | 使用到的契约 | 0.4.0-rc.1 核对结果 |
 | --- | --- |
@@ -130,13 +130,45 @@ node --check client.js && node --check index.js && node --check control.js && no
 | `sessionAutoResume.watch/decide`、`goals.get/pause/resume`、`subagents.interrupt/listDescendants` | 方法名、参数与返回结构不变 |
 | `webServer.register`（exact 路由、`PeerScope` 所有者判定） | 路由结构与 owner 身份判定不变 |
 | 会话持久化文件布局（`session.v4.jsonl.zstd`） | 文件名与 v4 格式不变，只读扫描逻辑不变 |
-| 客户端槽位 `conversation.chat.turnTail` / `conversation.input.dock` 与 `require('react')` 模块表 | 槽位名、注册选项、共享 React 模块不变；用到的 3 个 `--dsh-composer-*` CSS 变量仍存在 |
+| 客户端槽位 `conversation.chat.turnTail` / `conversation.input.dock` 与 `require('react')` 模块表 | 槽位名、注册选项、共享 React 模块不变；输入框的 `--dsh-composer-side-clearance` 与 `--dsh-composer-card-max-width` 变量仍在，用于对齐进度条宽度 |
+| 客户端字体与字号变量 | 文本字体 `--dsw-font-family` / `--dsh-font-family-text`、代码字体 `--ds-font-family-code` / `--dsh-font-family-code`、内容字号 `--dsh-content-font-size` 均按回退链读取；缺失时回退到原默认值 |
 
-> 验证口径：0.4.0-rc.1 为**发布包源码级契约核对**，实机复核需等桌面端升级到该版本后再做；当前实机运行版本为 0.3.0-rc.5。
+> 验证口径：0.4.0-rc.1 的契约核对覆盖发布包源码与实机运行环境（2026-12-27，DSH 0.4.0-rc.1）；跨版本仍以 `engines.dsh` 为准，宿主 API 若调整需重新核对。
+
+### 全局字号与字重（v0.6.5）
+
+- **作用范围**：设置里的「全局字体」同时作用于进度条与轮末提示条（`.pd-dock` / `.pd-turn-end`）内所有文字，包括标题、状态、辅助信息、百分比、按钮、设置项、遥测与健康提示；不再只调整 `.pd-dock-pct`。
+- **字号偏好**：`fontSize`（`sm` 小 ×0.9 / `md` 标准 ×1 / `lg` 大 ×1.12）通过根节点 `data-pd-font-size` 写入 `--pd-font-scale`；15 个 `--pd-fs-*` token 先按宿主 `--dsh-content-font-size` 与原有 clamp 计算，再乘以 `--pd-font-scale`，因此小屏与大字号下都能整体缩放。
+- **字重偏好**：`fontWeight`（`auto` 跟随主题 / `regular` 400 / `medium` 550 / `bold` 700）通过 `data-pd-font-weight` 写入 `--pd-font-weight-fixed`；固定字重统一覆盖两个根节点内的文字层，`auto` 保留各主题原有层级（星云/日蚀/夜莓/青瓷 400、深海 300、极光/金属 650）。百分比仍尊重各主题默认字重。
+- **旧偏好迁移**：读取 v0.6.4 的 `pctSize` / `pctWeight` 作为回退，保存后改用 `fontSize` / `fontWeight`；非法值回退 `md` / `auto`。进度条与轮末提示条通过模块级监听同步偏好变化。
+- **默认收敛**：v0.6.4 起把动效主题的百分比默认字号收小到原来的约 82%（如极光/星云/日蚀/深海/夜莓/青瓷 1.607→1.321、点阵星云 1.5→1.25、液态金属 1.714→1.393），仍随宿主字号缩放，不再让 100% 压过任务标题。
+- **设置面板**：新增「全局字体」一行，包含「字号」「字重」两组紧凑单选按钮；沿用主题按钮的键盘焦点、选中态与各皮肤圆角/胶囊样式，窄容器自动换行。
+- **验证**：新增全插件字号 token 缩放、字重全局覆盖、旧字段迁移、非法值回退、CSS 作用域、进度条与轮末提示条同步测试；`tests/dock.test.mjs` 30 项，合计 78 项通过。
+
+### 低亮动效主题（v0.6.3）
+
+- **移除与重做**：删除被反馈为刺眼的暖纸 `paper`；移除观感普通、刺激的纸刊 `editorial` / 午夜场 `noir` / 汽水 `sorbet` / 青柠信号 `acid`；点阵星云 `matrix` 改写为深靛星空（不再有点阵网格、扫描线、进度前沿竖线或 CSS 闪动）。
+- **日蚀 `eclipse`**：暖曜石底色，右上低亮日蚀圆盘、极细金色日冕弧与稀疏余烬；古典衬线标题与百分比，暖金按钮只在主操作处点亮。
+- **深海 `abyss`**：午夜青蓝，两团深水微光、四条缓慢反向起伏的焦散线、上浮浮游光点；继承字体随宿主缩放，主色按状态切换为青绿/琥珀/珊瑚。
+- **夜莓 `velvet`**：深梅子酒底，一层虚焦玫瑰与紫罗兰散景、细环与少量星尘；时装衬线标题，高对比但不刺眼。
+- **青瓷 `celadon`**：墨玉青底，两团薄雾、四处沿边缘生长的极细铜线开片与微尘；薄雾楷体标题，整体对比柔和。
+- **排版与比例**：四套新主题各自覆盖 `--pd-font-display`、标题/百分比/辅助信息层级与字距行高；全部字号仍来自 `--pd-fs-*` 与宿主 `--dsh-content-font-size`，不写死像素字号；进度轨高度、圆角、控件密度与内边距随基准比例缩放。
+- **动效与降级**：四套新主题全部使用自有 `<canvas>` 画布与共享调度器，没有 CSS keyframes；`prefers-reduced-motion` 时只绘制一帧静态画面，页面隐藏与离屏自动停帧，暂停状态降低动画速度；不改变控制/诊断/无障碍结构。
+- **设置面板**：主题选择区保持自适应网格（`repeat(auto-fit, minmax(min(8.8em, 100%), 1fr))`），11 套主题更整齐地排成多列；所有主题键进入 `THEMES` 白名单，旧键（`paper`/`editorial`/`noir`/`sorbet`/`acid`）读出时回退 `auto`。
+- **验证**：`tests/dock.test.mjs` 更新主题切换、持久化、画布类名、旧键清理、画布函数、字号变量与网格布局测试；全部 76 项通过。
+
+### 主题字体与显示比例（v0.6.1）
+
+- **字体跟随宿主**：进度条与轮末提示条复制宿主文本字体变量；`matrix` 皮肤及错误码等宽元素复制宿主代码字体变量，不再写死 `ui-monospace` / `Consolas` / `Cascadia`。
+- **字号比例化**：以 `--dsh-content-font-size`（默认 14px）为基准，映射到 12–18px 的排版基准，再由 `--pd-fs-*` 派生全部 54 处原固定字号（标题、正文、辅助信息、百分比、轮末提示条等）；CSS 中不再残留固定像素字号。
+- **控件与皮肤同步缩放**：按钮高度、图标、进度点、滑块光点、进度轨高度、圆点、设置开关、皮肤内边距与圆角统一按基准比例缩放，各主题不必各自维护一套像素值。
+- **宽度与容器响应**：进度条宽度按输入框两侧留白裁切并受输入框最大宽度约束；使用 `@container` 按自身宽度换行（≤700px）、隐藏次要标签（≤560px）、设置项换行并收敛标题（≤430px），大字号或窄分栏不再挤出卡片。
+- **视觉精修**：三套动效皮肤收敛发光、描边与高亮色，标题 600、百分比 650、辅助信息 500 字重并配合更清晰的字距、行高分层；液态金属改用月银冷色渐变，暂停 / 终止控件改为暗色玻璃态琥珀 / 玫瑰按钮，减少糖果色干扰并提升小字号对比度。
+- **验证**：`tests/dock.test.mjs` 覆盖字体变量回退链、54 处字号换算、无固定像素字号/等宽字体、宽度公式、容器查询与三套动效皮肤的比例适配；全部 76 项回归通过。
 
 ### 动效画布共享调度
 
-- 所有「极光流 / 点阵星云」进度条共用**模块级唯一一条 `requestAnimationFrame` 循环**（取代原先每个画布各自一条），约 30fps 节流（累积 ≥33ms 才绘制一帧）。
+- 所有画布动效皮肤进度条共用**模块级唯一一条 `requestAnimationFrame` 循环**（取代原先每个画布各自一条），约 30fps 节流（累积 ≥33ms 才绘制一帧）。
 - 页面隐藏（`visibilitychange`）时取消挂起帧并停排；回到可见自动恢复。
 - 每块画布由 `IntersectionObserver` 判定可见性，离屏画布跳过绘制；回到视口恢复。
 - 最后一个画布卸载时取消挂起帧并解绑监听；`prefers-reduced-motion: reduce` 时只静态绘制一帧、不进入循环。

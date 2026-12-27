@@ -22,7 +22,7 @@
 | 担心工具连续失败、任务卡住或上下文过重 | **健康度雷达**按本轮真实信号给出 0–100 分与提醒条 |
 | 想复盘这一轮花了多少、干了多少 | **本轮遥测**展示 token、缓存命中、工具调用与失败率、步骤数、代码改动量与轮次节奏 |
 | 想把进展发给同事或留档 | **轮末提示条**在每轮结束时给出小结；**一键复制进展摘要**输出纯文本 |
-| 嫌进度条占地方，或与 DSH 原生任务面板重复 | 点标题/箭头**收成单行**；可逆接管原生任务清单；8 套主题（含三套动效皮肤）、7 个显示开关 |
+| 嫌进度条占地方，或与 DSH 原生任务面板重复 | 点标题/箭头**收成单行**；可逆接管原生任务清单；11 套主题（含七套动效皮肤）、全局字号/字重设置与 7 个显示开关 |
 
 ## 功能一览
 
@@ -42,7 +42,7 @@
 - **子智能体逐个进度**：增量扫描会话日志，合并本轮直接子智能体的状态、阶段、进度与剩余用时，并计入父会话 ETA。
 - **SSE 实时推送**：`/stream` 推送变化，断开或不可用时自动回退 `/live` 轮询。
 - **一键复制进展摘要**：把标题、状态、百分比、ETA、清单、遥测、健康提醒与子智能体拼成纯文本复制。
-- **外观与偏好**：**8 套主题**——跟随 DSH / 墨蓝 / 暖纸 / 松林 / 暮霞，以及三套独立动效皮肤：**极光流 `aurora`**（边缘极光旋转 + 进度轨流动光带 + 画面渲染的极光幕布与星点）、**点阵星云 `matrix`**（点阵闪耀进度轨 + 实时点阵星云画布，暗色发光 / 浅色点彩自动适配）、**液态金属 `chrome`**（金属扫光边框 + 标题与进度填充的流光渐变，纯 CSS 零画布）——与 **7 个显示开关**（ETA、复杂度、节点时间、子智能体、遥测、健康信号、接管任务清单），另有收起状态；偏好保存在浏览器 `localStorage`。三套动效皮肤同样显示暂停/终止/继续按钮与错误诊断块，不隐藏控制与无障碍语义，并在 `prefers-reduced-motion` 下停用画布与装饰动画。画布共用**模块级唯一一条 rAF 循环**（约 30fps 节流）：页面隐藏时自动停帧、离屏画布（`IntersectionObserver`）跳过绘制、最后一个画布卸载即取消挂起帧并解绑监听。可编辑预览见 `design/preview/v0.5-skins-preview.html`，实拍图见 `design/v0.5-skins-preview.png`。
+- **外观与偏好**：**11 套主题**——跟随 DSH `auto` / 墨蓝 `ink` / 松林 `forest` / 暮霞 `dusk`，以及七套独立动效皮肤：**极光流 `aurora`**、**点阵星云 `matrix`**（低亮深靛星空）、**液态金属 `chrome`**、**日蚀 `eclipse`**、**深海 `abyss`**、**夜莓 `velvet`**、**青瓷 `celadon`**。新增**全局字体**设置：字号（小 / 标准 / 大）与字重（默认 / 常规 / 中等 / 加粗）同时作用于进度条与轮末提示条内的全部文字；百分比默认字号已收敛。另有 **7 个显示开关**（ETA、复杂度、节点时间、子智能体、遥测、健康信号、接管任务清单）与收起状态，偏好保存在浏览器 `localStorage`。七套动效皮肤同样显示暂停/终止/继续按钮与错误诊断块，不隐藏控制与无障碍语义，并在 `prefers-reduced-motion` 下停用画布与装饰动画。画布共用**模块级唯一一条 rAF 循环**（约 30fps 节流）：页面隐藏时自动停帧、离屏画布（`IntersectionObserver`）跳过绘制、最后一个画布卸载即取消挂起帧并解绑监听。可编辑预览见 `design/preview/v0.5-skins-preview.html`，实拍图见 `design/v0.5-skins-preview.png`。
 
 ### 会话插件附带内容
 
@@ -53,7 +53,7 @@
 | 对话页 Web 客户端 | `dsh-session-progress/client.js` | 挂载进度条与轮末提示条两个 UI 组件，包含主题、设置、折叠、复制与 SSE/轮询 |
 | 插件声明与 Bundle 注册 | `dsh-session-progress/package.json`、`cordis.patch.yml` | npm 元数据、DSH 客户端入口声明与 profile bundle 注册补丁 |
 | 图标 | `dsh-session-progress/icon.svg` | 插件图标（内联 SVG，无外部资源） |
-| 测试与 CI | `dsh-session-progress/tests/`、`.github/workflows/ci.yml` | 74 项单测（Node 内置测试运行器；activity 27 / live 5 / dock 26 / control 16），GitHub Actions 在 Node 22 与 24 上运行语法检查与 `npm test` |
+| 测试与 CI | `dsh-session-progress/tests/`、`.github/workflows/ci.yml` | 78 项单测（Node 内置测试运行器；activity 27 / live 5 / dock 30 / control 16），GitHub Actions 在 Node 22 与 24 上运行语法检查与 `npm test` |
 | 文档 | `README.md`、`DESIGN.md`、`CHANGELOG.md`、`CONTRIBUTING.md`、`SECURITY.md` | 安装使用、详细设计、版本记录、贡献与安全说明 |
 
 ### 它不会做什么（边界与模型体验）
@@ -79,7 +79,7 @@
 ## 环境要求
 
 - **Node.js ≥ 22.15**（依赖内置 `node:zlib` 的 zstd 解压能力；Node 24 / 26 同样受支持）。
-- 可加载 bundle 插件的 **DSH** 桌面版或 Web 版（开发与验证基于 DSH desktop profile）。兼容范围见 `package.json` 的 `engines.dsh`：`>=0.3.0-rc.5 <0.3.1 || >=0.4.0-rc.1 <0.5.0`。当前实机运行在 **0.3.0-rc.5**；**0.4.0-rc.1** 已按其发布包源码逐项核对宿主契约（`sessionController` / agent-loop / `sessionAutoResume` / `goals` / `subagents` / webserver / 持久化文件布局 / 客户端槽位与模块表），实机复核需等桌面端升级到 0.4.0-rc.1 后再验证。
+- 可加载 bundle 插件的 **DSH** 桌面版或 Web 版（开发与验证基于 DSH desktop profile）。兼容范围见 `package.json` 的 `engines.dsh`：`>=0.3.0-rc.5 <0.3.1 || >=0.4.0-rc.1 <0.5.0`。当前实机运行在 **0.4.0-rc.1**；已按该版本发布包源码与实机运行时逐项核对宿主契约（`sessionController` / agent-loop / `sessionAutoResume` / `goals` / `subagents` / webserver / 持久化文件布局 / 客户端槽位与模块表 / 字体与内容字号变量），0.3.0-rc.5 保持兼容。
 - 无任何运行时第三方依赖；`react` 由宿主提供。
 
 ## 安装
@@ -113,13 +113,13 @@
 3. 在 profile 目录安装依赖（`pnpm install`，或由 DSH 插件管理器安装本地路径）。若手工建立链接，`<profile>/node_modules/dsh-session-progress-plugin` 应指向 `dsh-session-progress-plugin/dsh-session-progress`。
 4. 重启 DSH 并刷新页面：对话输入框上方出现进度条，每轮末尾出现提示条。
 
-### 方式二：npm 安装（发布后）
+### 方式二：npm 安装
 
 ```bash
 npm install dsh-session-progress-plugin
 ```
 
-包名 `dsh-session-progress-plugin`，发布后即可通过 DSH 插件管理器或 profile 的 `dependencies` / `dsh.profile.bundles` 启用。当前仓库尚未发布至 npm。
+包名 `dsh-session-progress-plugin`，可在 DSH 插件管理器中安装，或在 profile 的 `dependencies` 加入它并把包名写进 `dsh.profile.bundles`。最新已发布版本以 npm registry 为准。
 
 ## 开发与测试
 
@@ -131,7 +131,7 @@ npm test          # 等价于 node --test tests/activity.test.mjs tests/live.tes
 node --check client.js && node --check index.js && node --check shared/activity.js
 ```
 
-测试使用 Node 内置测试运行器与假 React / 假 HTTP / 临时目录会话日志，不需要真实浏览器或真实会话。当前共 **74 项**（activity 27、live 5、dock 26、control 16）。
+测试使用 Node 内置测试运行器与假 React / 假 HTTP / 临时目录会话日志，不需要真实浏览器或真实会话。当前共 **78 项**（activity 27、live 5、dock 30、control 16）。
 
 修改源码后的生效方式：
 
@@ -140,11 +140,13 @@ node --check client.js && node --check index.js && node --check shared/activity.
 
 ## 配置
 
-点击进度条右侧的齿轮打开设置面板，可切换主题与显示开关；偏好存入浏览器 `localStorage` 的 `dsh-session-progress:prefs:v1`：
+点击进度条右侧的齿轮打开设置面板，可切换主题、调整插件内全部文字的字号/字重与显示开关；偏好存入浏览器 `localStorage` 的 `dsh-session-progress:prefs:v1`：
 
 | 偏好键 | 默认值 | 说明 |
 | --- | --- | --- |
-| `theme` | `auto` | 主题：`auto` / `ink` / `paper` / `forest` / `dusk`，动效皮肤 `aurora` / `matrix` / `chrome` |
+| `theme` | `auto` | 主题：`auto` / `ink` / `forest` / `dusk`，动效皮肤 `aurora` / `matrix` / `chrome` / `eclipse` / `abyss` / `velvet` / `celadon` |
+| `fontSize` | `md` | 全局字号：`sm` 小 / `md` 标准 / `lg` 大（作用于进度条与轮末提示条全部文字） |
+| `fontWeight` | `auto` | 全局字重：`auto` 跟随主题 / `regular` 400 / `medium` 550 / `bold` 700 |
 | `showEta` | `true` | 预计完成时刻 |
 | `showComplexity` | `true` | 任务复杂度 |
 | `showNodeTimes` | `true` | 节点时间 |
@@ -154,10 +156,12 @@ node --check client.js && node --check index.js && node --check shared/activity.
 | `takeover` | `true` | 接管原生任务清单（可逆） |
 | `collapsed` | `false` | 进度条收起状态 |
 
+v0.6.5 起 `fontSize` / `fontWeight` 作用于插件内全部文字；读取 v0.6.4 留下的旧键 `pctSize` / `pctWeight` 时会自动迁移。
+
 ## 数据与隐私
 
 - 插件只读取 DSH 本机会话日志与活会话事件快照，**不发起任何外部网络请求**，不上传会话内容。
-- 仅提供本机 HTTP 路由 `/plugins/dsh-session-progress/{live,turn,stream}` 供 DSH 页面读取实时摘要；不写会话事件、不写任务状态。
+- 仅提供本机 HTTP 路由 `/plugins/dsh-session-progress/{live,turn,stream,control}` 供 DSH 页面读取实时摘要与执行会话控制；不写会话事件、不写任务状态。
 - 唯一写入是浏览器 `localStorage` 中的界面显示偏好。
 
 ## 已知限制
