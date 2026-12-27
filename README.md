@@ -53,7 +53,7 @@
 | 对话页 Web 客户端 | `dsh-session-progress/client.js` | 挂载进度条与轮末提示条两个 UI 组件，包含主题、设置、折叠、复制与 SSE/轮询 |
 | 插件声明与 Bundle 注册 | `dsh-session-progress/package.json`、`cordis.patch.yml` | npm 元数据、DSH 客户端入口声明与 profile bundle 注册补丁 |
 | 图标 | `dsh-session-progress/icon.svg` | 插件图标（内联 SVG，无外部资源） |
-| 测试与 CI | `dsh-session-progress/tests/`、`.github/workflows/ci.yml` | 48 项单测（Node 内置测试运行器；activity 27 / live 5 / dock 16），GitHub Actions 在 Node 22 与 24 上运行语法检查与 `npm test` |
+| 测试与 CI | `dsh-session-progress/tests/`、`.github/workflows/ci.yml` | 69 项单测（Node 内置测试运行器；activity 27 / live 5 / dock 21 / control 16），GitHub Actions 在 Node 22 与 24 上运行语法检查与 `npm test` |
 | 文档 | `README.md`、`DESIGN.md`、`CHANGELOG.md`、`CONTRIBUTING.md`、`SECURITY.md` | 安装使用、详细设计、版本记录、贡献与安全说明 |
 
 ### 它不会做什么（边界与模型体验）
@@ -127,11 +127,11 @@ npm install dsh-session-progress-plugin
 
 ```bash
 cd dsh-session-progress
-npm test          # 等价于 node --test tests/activity.test.mjs tests/live.test.mjs tests/dock.test.mjs
+npm test          # 等价于 node --test tests/activity.test.mjs tests/live.test.mjs tests/dock.test.mjs tests/control.test.mjs
 node --check client.js && node --check index.js && node --check shared/activity.js
 ```
 
-测试使用 Node 内置测试运行器与假 React / 假 HTTP / 临时目录会话日志，不需要真实浏览器或真实会话。当前共 **48 项**（activity 27、live 5、dock 16）。
+测试使用 Node 内置测试运行器与假 React / 假 HTTP / 临时目录会话日志，不需要真实浏览器或真实会话。当前共 **69 项**（activity 27、live 5、dock 21、control 16）。
 
 修改源码后的生效方式：
 

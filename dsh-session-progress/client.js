@@ -21,6 +21,42 @@ window.__ModuleLoader__.load({
     var POLL_MS = 2000
 
     // -----------------------------------------------------------------------
+    // 同一会话的实况快照总线：进度条（dock）每次从 /live 或 /stream 拿到最新实况就广播一次；
+    // 轮末提示条（turnTail）订阅它，判断「这一轮之后是否已有新一轮在跑 / 已继续」，
+    // 避免点了「重试并继续 / 继续」之后，上面的轮末错误提示条还停在旧状态不更新。
+    // -----------------------------------------------------------------------
+    var liveBus = new Map()
+    var liveSubs = new Map()
+
+    function publishLive(sid, d) {
+      if (!sid) return
+      var live = d && d.live && typeof d.live === 'object' ? d.live : null
+      var snap = {
+        sid: sid,
+        state: live && typeof live.state === 'string' ? live.state : '',
+        turnNo: live && typeof live.turnNo === 'number' ? live.turnNo : null,
+        at: Date.now()
+      }
+      liveBus.set(sid, snap)
+      var subs = liveSubs.get(sid)
+      if (subs) subs.forEach(function (fn) { try { fn(snap) } catch (e) { /* 单个订阅者失败不影响其它订阅者 */ } })
+    }
+
+    function subscribeLive(sid, fn) {
+      var set = liveSubs.get(sid)
+      if (!set) { set = new Set(); liveSubs.set(sid, set) }
+      set.add(fn)
+      return function () {
+        set.delete(fn)
+        if (!set.size) liveSubs.delete(sid)
+      }
+    }
+
+    function liveSnapshot(sid) {
+      return liveBus.get(sid) || null
+    }
+
+    // -----------------------------------------------------------------------
     // 工具函数
     // -----------------------------------------------------------------------
 
@@ -475,6 +511,8 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
       var sBusy = React.useState(''), busy = sBusy[0], setBusy = sBusy[1]
       var sErr = React.useState(''), ctlErr = sErr[0], setCtlErr = sErr[1]
       var sReload = React.useState(0), reload = sReload[0], setReload = sReload[1]
+      var sResumed = React.useState(false), resumed = sResumed[0], setResumed = sResumed[1]
+      var sLive = React.useState(null), liveSnap = sLive[0], setLive = sLive[1]
       var aliveRef = React.useRef(true)
       var key = sid + '|' + (turnNo == null ? '' : turnNo)
       var keyRef = React.useRef('')
@@ -482,10 +520,17 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
         aliveRef.current = true
         return function () { aliveRef.current = false }
       }, [])
+      // 订阅同一会话的实时快照（由 dock 的 /live·/stream 广播）；没有 dock 时退回只靠本轮小结。
+      React.useEffect(function () {
+        if (!sid || turnNo == null) { setLive(null); return undefined }
+        var cur = liveSnapshot(sid)
+        if (cur) setLive(cur)
+        return subscribeLive(sid, function (snap) { if (aliveRef.current) setLive(snap) })
+      }, [sid, turnNo])
       React.useEffect(function () {
         if (!sid || turnNo == null) { setData(null); return undefined }
         var alive = true
-        if (keyRef.current !== key) { setCtlErr(''); setBusy('') }
+        if (keyRef.current !== key) { setCtlErr(''); setBusy(''); setResumed(false) }
         keyRef.current = key
         fetch(apiUrl('/turn?sessionId=' + encodeURIComponent(sid) + '&turn=' + encodeURIComponent(String(turnNo))), { credentials: 'same-origin', headers: { accept: 'application/json' } })
           .then(function (res) {
@@ -502,6 +547,14 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
       if (!data || data.key !== key) return null
       var live = data.summary
       if (!live || !live.state || live.state === 'empty') return null
+      // 已被继续 / 后续轮次取代：本轮的旧错误/暂停提示条立即退场，不再滞留在对话流里。
+      // 判定依据：本轮在插件里点过继续并成功；或会话最新实况已经在跑（轮次 >= 本轮），或已推进到更大轮次。
+      var snap = liveSnap && liveSnap.sid === sid ? liveSnap : null
+      var snapTurn = snap && typeof snap.turnNo === 'number' ? snap.turnNo : null
+      var superseded = resumed || !!(snap && (
+        (snap.state === 'running' && (snapTurn == null || snapTurn >= turnNo))
+        || (snapTurn != null && snapTurn > turnNo)))
+      if (superseded) return null
       var st = liveNormalize(live.state)
       var bad = liveBad(st)
       if (st === 'running') return null
@@ -518,10 +571,11 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
       if (live.turnDeliverables) parts.push('产物 ' + live.turnDeliverables + ' 个')
       if (live.endError) parts.push(live.endError)
       var hint = st === 'delivered' || st === 'done' ? '本轮交付已完成'
+        : ((bad || st === 'stopped' || st === 'terminated') && control && control.canContinue === false && control.canControl !== false ? '会话已恢复运行：等待本轮完成即可'
         : (diag && diag.retryable ? '可重试：点「重试并继续」，或直接发消息'
           : st === 'stopped' ? '已暂停：点「继续」从断点接着做'
             : st === 'terminated' ? '已终止：点「继续」可接着做'
-              : bad ? '需要处理：按结论处理后点「继续」，或直接发消息' : '接着回复即可开始下一轮')
+              : bad ? '需要处理：按结论处理后点「继续」，或直接发消息' : '接着回复即可开始下一轮'))
       function onContinue() {
         if (!sid || busy) return
         setBusy('continue')
@@ -529,7 +583,7 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
         postControl(sid, 'continue').then(function (r) {
           if (!aliveRef.current) return
           setBusy('')
-          if (r.ok) { setReload(reload + 1); return }
+          if (r.ok) { setResumed(true); setReload(reload + 1); return }
           setCtlErr(controlErrorText(r))
         })
       }
@@ -846,6 +900,7 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
 
         function accept(d) {
           if (!alive) return
+          publishLive(sid, d && d.ok === true ? d : null)
           if (!d || d.ok !== true) { setData({ sid: sid, live: null, title: '', control: null }); setControl(null); return }
           setData({
             sid: sid,

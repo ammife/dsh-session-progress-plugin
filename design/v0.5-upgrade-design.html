@@ -1,0 +1,1107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>DSH 会话进度插件 v0.5 · 升级设计图（审核稿）</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0}
+:root{
+  --ui:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif;
+  --disp:"Bahnschrift","Segoe UI Variable Display","Microsoft YaHei UI",sans-serif;
+  --mono:"Cascadia Mono","Consolas","SFMono-Regular",monospace;
+  --ink:#0f1b2d;--ink2:#3c4a5e;--ink3:#6b7a90;--rule:#d5dce8;--brand:#2563eb;
+}
+body{background:#EDF0F5;background-image:radial-gradient(rgba(15,27,45,.075) 1px,transparent 1.2px);background-size:22px 22px;font-family:var(--ui);color:var(--ink);-webkit-font-smoothing:antialiased}
+.sheet{display:none}
+.sheet.on{display:block}
+.board{width:1500px;margin:0 auto;padding:40px 0 46px}
+code,.mono{font-family:var(--mono)}
+
+/* ---------- header ---------- */
+.hd{display:flex;justify-content:space-between;align-items:flex-end;gap:36px;padding:0 4px 22px;border-bottom:2px solid var(--ink)}
+.kicker{font-family:var(--mono);font-size:11.5px;font-weight:600;letter-spacing:.14em;color:var(--brand);margin-bottom:11px}
+h1{margin:0;font-family:var(--disp);font-size:42px;font-weight:700;letter-spacing:.01em;line-height:1.08;color:var(--ink)}
+h1 span{display:block;margin-top:8px;font-size:22px;font-weight:500;letter-spacing:.1em;color:var(--brand)}
+.sub{margin:13px 0 0;max-width:760px;font-size:13.5px;line-height:1.7;color:var(--ink2)}
+.hd-r{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:10px}
+.meta-row{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.mchip{display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:7px;border:1px solid #cbd5e1;background:#fff;font-size:11.5px;font-weight:600;color:var(--ink2);white-space:nowrap}
+.mchip.hot{border-color:#fcd34d;background:#fffbeb;color:#92400e}
+.mchip.b{color:#1d4ed8;border-color:#bfdbfe;background:#eff6ff}
+.legend{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px 6px;max-width:470px}
+.lg{display:inline-flex;align-items:center;gap:5px;height:23px;padding:0 8px;border-radius:6px;background:#fff;border:1px solid #dbe2ec;font-size:11px;color:var(--ink2);white-space:nowrap}
+.lg i{width:7px;height:7px;border-radius:50%;flex:none}
+.lg .run{background:#2563eb}.lg .hold{background:#d97706}.lg .bad{background:#dc2626}.lg .neutral{background:#64748b}.lg .ok{background:#15803d}
+
+/* ---------- sections ---------- */
+section{margin-top:32px}
+.sec-h{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.idx{font-family:var(--disp);font-size:15px;font-weight:700;color:var(--brand);letter-spacing:.06em;padding:2px 7px;border:1.5px solid var(--brand);border-radius:6px;line-height:1.3;background:#fff}
+.sec-h h2{margin:0;font-size:20px;font-weight:700;letter-spacing:.01em;white-space:nowrap}
+.sec-note{margin-left:auto;font-size:12px;color:var(--ink3);text-align:right;line-height:1.5}
+.sub-h{display:flex;align-items:baseline;gap:10px;margin:24px 2px 10px;font-size:15px;font-weight:700}
+.sub-h span{font-size:11.5px;font-weight:500;color:var(--ink3)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.card{min-width:0;background:#fff;border:1px solid var(--rule);border-radius:16px;padding:14px 16px 15px;box-shadow:0 1px 0 rgba(15,27,45,.03)}
+.card h3{margin:0 0 8px;font-size:14px;font-weight:700;display:flex;align-items:center;gap:8px}
+.card h3::before{content:'';width:3px;height:13px;border-radius:2px;background:var(--brand);flex:none}
+.card p{margin:0;font-size:12.5px;line-height:1.7;color:var(--ink2)}
+.card p + p{margin-top:6px}
+.card p b{color:var(--ink);font-weight:600}
+.stage{min-width:0;background:#F6F8FB;border:1px solid #E3E8F0;border-radius:12px;padding:15px 15px 13px}
+.annot{margin:9px 2px 0;font-size:12px;line-height:1.6;color:var(--ink2)}
+.annot b{font-weight:600;color:var(--ink)}
+.annot .mono{font-size:11px;color:#b91c1c}
+.tagline{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--ink2)}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;display:inline-block}
+.dot.run{background:#2563eb}.dot.hold{background:#d97706}.dot.bad{background:#dc2626}.dot.neutral{background:#64748b}.dot.ok{background:#15803d}
+
+/* ---------- theme tokens: every mock is wrapped in .tk[data-t][data-m] ---------- */
+.tk{--acc:#2563eb;--acc-fg:#1d4ed8;--on-acc:#fff;--ok:#15803d;--ok-fg:#15803d;--on-ok:#fff;--warn:#d97706;--warn-fg:#b45309;--on-warn:#2B1B00;--err:#dc2626;--err-fg:#b91c1c;--on-err:#fff;--mut:#64748b;--on-mut:#fff;--text:#111827;--t2:#4b5563;--t3:#6b7280;--line:rgba(120,120,120,.18);--card:#ffffff;--bg:#eef1f6}
+.tk[data-t="host"][data-m="light"]{--acc:#2563eb;--acc-fg:#1d4ed8;--on-acc:#fff;--ok:#15803d;--ok-fg:#15803d;--on-ok:#fff;--warn:#d97706;--warn-fg:#b45309;--on-warn:#2B1B00;--err:#dc2626;--err-fg:#b91c1c;--on-err:#fff;--mut:#64748b;--on-mut:#fff;--text:#111827;--t2:#4b5563;--t3:#6b7280;--line:rgba(120,120,120,.18);--card:#ffffff;--bg:#eef1f6}
+.tk[data-t="host"][data-m="dark"]{--acc:#6ea8ff;--acc-fg:#8fbaff;--on-acc:#071426;--ok:#3ddc97;--ok-fg:#5ee0aa;--on-ok:#04261A;--warn:#fbbf24;--warn-fg:#fcd34d;--on-warn:#2B1B00;--err:#f87171;--err-fg:#fca5a5;--on-err:#2B0B0B;--mut:#94a3b8;--on-mut:#0b1220;--text:#e8eefb;--t2:#aebfd8;--t3:#93a7c2;--line:rgba(148,163,184,.22);--card:#0f1a2c;--bg:#080f1c}
+.tk[data-t="ink"][data-m="light"]{--acc:#2563eb;--acc-fg:#1d4ed8;--on-acc:#fff;--ok:#15803d;--ok-fg:#15803d;--on-ok:#fff;--warn:#d97706;--warn-fg:#b45309;--on-warn:#2B1B00;--err:#dc2626;--err-fg:#b91c1c;--on-err:#fff;--mut:#64748b;--on-mut:#fff;--text:#0f1b2d;--t2:#3c4a5e;--t3:#5f6f86;--line:rgba(15,27,45,.14);--card:#f5f8fd;--bg:#e6ecf5}
+.tk[data-t="ink"][data-m="dark"]{--acc:#6ea8ff;--acc-fg:#8fbaff;--on-acc:#071426;--ok:#3ddc97;--ok-fg:#5ee0aa;--on-ok:#04261A;--warn:#fbbf24;--warn-fg:#fcd34d;--on-warn:#2B1B00;--err:#f87171;--err-fg:#fca5a5;--on-err:#2B0B0B;--mut:#94a3b8;--on-mut:#0b1220;--text:#e8eefb;--t2:#aebfd8;--t3:#93a7c2;--line:rgba(148,163,184,.22);--card:#101b2e;--bg:#0a1322}
+.tk[data-t="paper"][data-m="light"]{--acc:#2f6fed;--acc-fg:#1f5fd0;--on-acc:#fff;--ok:#15803d;--ok-fg:#15803d;--on-ok:#fff;--warn:#d97706;--warn-fg:#b45309;--on-warn:#2B1B00;--err:#b91c1c;--err-fg:#b91c1c;--on-err:#fff;--mut:#6b6355;--on-mut:#fff;--text:#221f1b;--t2:#57534e;--t3:#6f675c;--line:rgba(120,100,70,.24);--card:#faf6ee;--bg:#efe7d8}
+.tk[data-t="paper"][data-m="dark"]{--acc:#f0b35e;--acc-fg:#f5c27c;--on-acc:#2a1a05;--ok:#4ade80;--ok-fg:#6ee79a;--on-ok:#04261A;--warn:#fbbf24;--warn-fg:#fcd34d;--on-warn:#2B1B00;--err:#fb7185;--err-fg:#fda4af;--on-err:#2B0B0B;--mut:#a89980;--on-mut:#1c150d;--text:#f3ead9;--t2:#c9bba3;--t3:#a89980;--line:rgba(220,190,150,.2);--card:#211b15;--bg:#17120d}
+.tk[data-t="forest"][data-m="light"]{--acc:#0b7a54;--acc-fg:#0b6b4a;--on-acc:#fff;--ok:#15803d;--ok-fg:#15803d;--on-ok:#fff;--warn:#d97706;--warn-fg:#b45309;--on-warn:#2B1B00;--err:#b91c1c;--err-fg:#b91c1c;--on-err:#fff;--mut:#567065;--on-mut:#fff;--text:#10231c;--t2:#3f5a4f;--t3:#567065;--line:rgba(20,80,60,.18);--card:#f1f8f4;--bg:#e1eee7}
+.tk[data-t="forest"][data-m="dark"]{--acc:#46d39a;--acc-fg:#63dfad;--on-acc:#06231A;--ok:#4ade80;--ok-fg:#6ee79a;--on-ok:#04261A;--warn:#facc15;--warn-fg:#fde047;--on-warn:#2B1B00;--err:#fb7185;--err-fg:#fda4af;--on-err:#2B0B0B;--mut:#8bb3a3;--on-mut:#08140f;--text:#e6f6ef;--t2:#a7cdbd;--t3:#86ac9d;--line:rgba(140,220,190,.2);--card:#0c1f1a;--bg:#071511}
+.tk[data-t="dusk"][data-m="light"]{--acc:#7c4ddb;--acc-fg:#6b3fc4;--on-acc:#fff;--ok:#15803d;--ok-fg:#15803d;--on-ok:#fff;--warn:#d97706;--warn-fg:#b45309;--on-warn:#2B1B00;--err:#b91c1c;--err-fg:#b91c1c;--on-err:#fff;--mut:#665a80;--on-mut:#fff;--text:#221a33;--t2:#54496b;--t3:#665a80;--line:rgba(80,60,130,.18);--card:#f7f3fd;--bg:#ebe4f8}
+.tk[data-t="dusk"][data-m="dark"]{--acc:#c49bff;--acc-fg:#d0adff;--on-acc:#1A0E2E;--ok:#4ade80;--ok-fg:#6ee79a;--on-ok:#04261A;--warn:#fbbf24;--warn-fg:#fcd34d;--on-warn:#2B1B00;--err:#fb7185;--err-fg:#fda4af;--on-err:#2B0B0B;--mut:#a595c6;--on-mut:#120b20;--text:#f2eaff;--t2:#c9b9e6;--t3:#a595c6;--line:rgba(196,170,255,.22);--card:#1a1230;--bg:#120c22}
+
+/* ---------- dock mockup (v0.5 concept) ---------- */
+.dk{position:relative;background:var(--card);border:1px solid color-mix(in srgb,var(--line) 92%,transparent);border-radius:16px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 14px 34px -24px rgba(0,0,0,.45);padding:13px 16px 12px;color:var(--text);font-size:12.5px;line-height:1.45;font-family:var(--ui)}
+.dk.hold{border-color:color-mix(in srgb,var(--warn) 32%,var(--line));background:linear-gradient(180deg,color-mix(in srgb,var(--warn) 6%,var(--card)),var(--card))}
+.dk.bad{border-color:color-mix(in srgb,var(--err) 30%,var(--line));background:linear-gradient(180deg,color-mix(in srgb,var(--err) 5%,var(--card)),var(--card))}
+.dk.neutral{border-color:color-mix(in srgb,var(--mut) 32%,var(--line));background:linear-gradient(180deg,color-mix(in srgb,var(--mut) 6%,var(--card)),var(--card))}
+.dk.stale{filter:saturate(.45);opacity:.92}
+.dk-top{display:flex;align-items:center;gap:6px 8px;min-width:0}
+.dk-glyph{display:inline-flex;flex:none;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;font-size:12px;font-weight:800;line-height:1;background:var(--acc);color:var(--on-acc)}
+.dk-glyph.hold{background:var(--warn);color:var(--on-warn)}
+.dk-glyph.bad{background:var(--err);color:var(--on-err)}
+.dk-glyph.neutral{background:var(--mut);color:var(--on-mut)}
+.dk-glyph.ok{background:var(--ok);color:var(--on-ok)}
+.dk-title{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600;letter-spacing:.005em}
+.dk-basis{flex:none;font-size:11.5px;font-weight:600;letter-spacing:.02em;padding:1px 0 1px 10px;box-shadow:inset 1px 0 0 color-mix(in srgb,var(--line) 130%,transparent);color:var(--t3);white-space:nowrap}
+.dk-meta{margin-left:auto;flex:none;display:flex;align-items:center;gap:9px;font-size:12px;color:var(--t3);white-space:nowrap;font-variant-numeric:tabular-nums}
+.dk-state{display:inline-flex;align-items:center;gap:6px;font-weight:600;color:var(--acc-fg)}
+.dk-state::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+.dk-state.hold{color:var(--warn-fg)}.dk-state.bad{color:var(--err-fg)}.dk-state.neutral{color:var(--t2)}.dk-state.ok{color:var(--ok-fg)}
+.dk-health{display:inline-flex;align-items:center;gap:5px;color:var(--t3)}
+.dk-health i{width:6px;height:6px;border-radius:50%;background:var(--ok);flex:none}
+.dk-eta{font-weight:600;color:var(--acc-fg)}
+.dk-acts{display:inline-flex;align-items:center;gap:4px;flex:none}
+.dk-pct{min-width:42px;text-align:right;font-weight:700;font-size:16px;letter-spacing:-.02em;color:var(--text);margin:0 2px;font-variant-numeric:tabular-nums}
+.icbtn{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;color:var(--t3);flex:none}
+.ico{display:inline-block;width:11px;height:11px;background:currentColor;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat;flex:none}
+.ico.pause{--m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect x='2' y='1.5' width='2.6' height='9' rx='1' fill='%23000'/%3E%3Crect x='7.4' y='1.5' width='2.6' height='9' rx='1' fill='%23000'/%3E%3C/svg%3E")}
+.ico.stop{--m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect x='2' y='2' width='8' height='8' rx='1.6' fill='%23000'/%3E%3C/svg%3E")}
+.ico.play{--m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 1.6v8.8c0 .5.5.8.9.5l6.6-4.4a.6.6 0 0 0 0-1L3.9 1.1c-.4-.3-.9 0-.9.5Z' fill='%23000'/%3E%3C/svg%3E")}
+.ico.retry{--m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M10 6a4 4 0 1 1-1.2-2.8M10 1.6v2.6H7.4' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+.ico.copy{width:13px;height:13px;--m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='11' height='11' rx='2'/%3E%3Cpath d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/%3E%3C/svg%3E")}
+.ico.gear{width:13px;height:13px;--m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cline x1='4' y1='6' x2='20' y2='6'/%3E%3Cline x1='4' y1='12' x2='20' y2='12'/%3E%3Cline x1='4' y1='18' x2='20' y2='18'/%3E%3Ccircle cx='9' cy='6' r='2' fill='%23000' stroke='none'/%3E%3Ccircle cx='15' cy='12' r='2' fill='%23000' stroke='none'/%3E%3Ccircle cx='8' cy='18' r='2' fill='%23000' stroke='none'/%3E%3C/svg%3E")}
+.ico.chev{width:14px;height:14px;--m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 15 12 9 18 15'/%3E%3C/svg%3E")}
+.ico.check{width:12px;height:12px;--m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.2 4.8 9 10 3.4' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+.dk-track{position:relative;height:5px;margin-top:12px;border-radius:999px;overflow:hidden;background:color-mix(in srgb,var(--text) 9%,transparent)}
+.dk-track i{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:linear-gradient(90deg,color-mix(in srgb,var(--acc) 72%,transparent),var(--acc))}
+.dk.hold .dk-track i{background:linear-gradient(90deg,color-mix(in srgb,var(--warn) 70%,transparent),var(--warn))}
+.dk.bad .dk-track i{background:linear-gradient(90deg,color-mix(in srgb,var(--err) 72%,transparent),var(--err))}
+.dk.neutral .dk-track i{background:linear-gradient(90deg,color-mix(in srgb,var(--mut) 66%,transparent),var(--mut))}
+.dk-foot{display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px;margin-top:10px;min-width:0;font-size:12px}
+.stg{display:inline-flex;align-items:center;gap:5px;color:var(--t3);font-weight:500;white-space:nowrap;line-height:1.3}
+.stg em{font-style:normal;font-size:11px;font-variant-numeric:tabular-nums}
+.stg + .stg::before{content:'';width:14px;height:1px;background:color-mix(in srgb,var(--line) 130%,transparent);flex:none}
+.stg.done{color:var(--t2)}.stg.done b{color:var(--acc-fg);font-weight:700}
+.stg.cur{color:var(--text);font-weight:600}.stg.cur em{color:var(--acc-fg);font-weight:600}
+.dk.hold .stg.done b,.dk.hold .stg.cur em{color:var(--warn-fg)}
+.dk.bad .stg.done b,.dk.bad .stg.cur em{color:var(--err-fg)}
+.dk-note{margin-left:auto;flex:0 1 auto;min-width:0;font-size:11.5px;line-height:1.5;color:var(--t3);text-align:right;font-variant-numeric:tabular-nums}
+.dk-note b{font-weight:600;color:var(--t2)}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:26px;padding:0 10px;border-radius:8px;border:1px solid transparent;font-family:var(--ui);font-size:12px;font-weight:600;line-height:1;letter-spacing:.01em;white-space:nowrap;flex:none;background:transparent;color:var(--text)}
+.btn.primary{color:var(--on-acc);background:var(--acc);box-shadow:0 1px 2px color-mix(in srgb,var(--acc) 36%,transparent)}
+.btn.hold{color:var(--on-warn);background:var(--warn)}
+.btn.danger{color:var(--err-fg);border-color:color-mix(in srgb,var(--err) 32%,transparent);background:color-mix(in srgb,var(--err) 6%,transparent)}
+.btn.danger-solid{color:var(--on-err);background:var(--err)}
+.btn.ghost{color:var(--t2);border-color:color-mix(in srgb,var(--line) 165%,transparent)}
+.btn.off{opacity:.42}
+.btn .sp{width:11px;height:11px;border-radius:50%;border:1.6px solid currentColor;border-top-color:transparent;display:inline-block;flex:none}
+.btn.sm{height:24px;padding:0 8px;font-size:11.5px}
+
+/* diagnosis block */
+.dg{margin-top:11px;padding:10px 12px;border-radius:11px;border:1px solid color-mix(in srgb,var(--err) 26%,transparent);background:color-mix(in srgb,var(--err) 6%,transparent);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;align-items:start}
+.dg.hold{border-color:color-mix(in srgb,var(--warn) 30%,transparent);background:color-mix(in srgb,var(--warn) 7%,transparent)}
+.dg.neutral{border-color:color-mix(in srgb,var(--mut) 30%,transparent);background:color-mix(in srgb,var(--mut) 7%,transparent)}
+.dg.ok{border-color:color-mix(in srgb,var(--ok) 28%,transparent);background:color-mix(in srgb,var(--ok) 6%,transparent)}
+.dg-main{min-width:0}
+.dg-title{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:13px;font-weight:600;color:var(--text);line-height:1.5}
+.dg-ico{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;font-size:11px;font-weight:800;line-height:1;flex:none;background:var(--err);color:var(--on-err)}
+.dg.hold .dg-ico{background:var(--warn);color:var(--on-warn)}
+.dg.neutral .dg-ico{background:var(--mut);color:var(--on-mut)}
+.dg.ok .dg-ico{background:var(--ok);color:var(--on-ok)}
+.code{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.02em;padding:1px 6px;border-radius:5px;background:color-mix(in srgb,var(--err) 13%,transparent);color:var(--err-fg);white-space:nowrap}
+.dg.hold .code{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn-fg)}
+.dg.neutral .code{background:color-mix(in srgb,var(--mut) 16%,transparent);color:var(--t2)}
+.dg.ok .code{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok-fg)}
+.dg-line{font-size:12px;line-height:1.6;color:var(--t2);margin-top:3px}
+.dg-line b{font-weight:600;color:var(--text)}
+.dg-verdict{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:7px;font-size:12px;font-weight:600;white-space:nowrap;border:1px solid transparent}
+.dg-verdict.retry{color:var(--ok-fg);background:color-mix(in srgb,var(--ok) 10%,transparent);border-color:color-mix(in srgb,var(--ok) 26%,transparent)}
+.dg-verdict.no{color:var(--err-fg);background:color-mix(in srgb,var(--err) 9%,transparent);border-color:color-mix(in srgb,var(--err) 24%,transparent)}
+.dg-verdict.hold{color:var(--warn-fg);background:color-mix(in srgb,var(--warn) 12%,transparent);border-color:color-mix(in srgb,var(--warn) 28%,transparent)}
+.dg-verdict.neutral{color:var(--t2);background:color-mix(in srgb,var(--mut) 12%,transparent);border-color:color-mix(in srgb,var(--mut) 26%,transparent)}
+.dg-actions{display:flex;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap}
+.dg-note{font-size:11.5px;color:var(--t3);line-height:1.55;margin-top:5px}
+
+/* turn-end tail */
+.tl{display:flex;align-items:flex-start;gap:10px;padding:11px 13px;border-radius:12px;border:1px solid color-mix(in srgb,var(--ok) 26%,transparent);background:color-mix(in srgb,var(--ok) 5%,transparent);font-size:12px;line-height:1.6;color:var(--t2);font-family:var(--ui)}
+.tl-ico{display:inline-flex;flex:none;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:var(--ok);color:var(--on-ok);font-size:11px;font-weight:800;margin-top:1px}
+.tl.hold{border-color:color-mix(in srgb,var(--warn) 30%,transparent);background:color-mix(in srgb,var(--warn) 6%,transparent)}
+.tl.hold .tl-ico{background:var(--warn);color:var(--on-warn)}
+.tl.bad{border-color:color-mix(in srgb,var(--err) 26%,transparent);background:color-mix(in srgb,var(--err) 5%,transparent)}
+.tl.bad .tl-ico{background:var(--err);color:var(--on-err)}
+.tl.neutral{border-color:color-mix(in srgb,var(--mut) 30%,transparent);background:color-mix(in srgb,var(--mut) 6%,transparent)}
+.tl.neutral .tl-ico{background:var(--mut);color:var(--on-mut)}
+.tl-main{flex:1 1 auto;min-width:0}
+.tl-title{font-weight:600;color:var(--text);font-size:13px;display:flex;align-items:center;flex-wrap:wrap;gap:5px 8px;line-height:1.55}
+.tl-line{color:var(--t2);margin-top:2px}
+.tl-line b{color:var(--text);font-weight:600}
+.tl-btns{flex:none;display:flex;gap:6px;align-items:center;margin-left:8px;padding-top:2px}
+
+/* theme card wrapper */
+.tk{background:var(--bg);border:1px solid var(--rule);border-radius:16px;padding:12px 13px 13px;min-width:0}
+.tk-cap{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:9px;font-size:12px;color:var(--ink2)}
+.tk-cap b{font-weight:700;color:var(--ink);font-size:12.5px}
+.tk-cap span{font-family:var(--mono);font-size:10.5px;color:var(--ink3)}
+.pills{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:24px;padding:0 9px;border-radius:7px;font-size:12px;font-weight:700;white-space:nowrap}
+.pill.acc{background:var(--acc);color:var(--on-acc)}
+.pill.ok{background:var(--ok);color:var(--on-ok)}
+.pill.warn{background:var(--warn);color:var(--on-warn)}
+.pill.err{background:var(--err);color:var(--on-err)}
+.pill.mut{background:var(--mut);color:var(--on-mut)}
+.pill.fg{background:transparent;color:var(--acc-fg);border:1px solid color-mix(in srgb,var(--acc) 30%,transparent)}
+
+/* tables */
+.tbl{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--rule);border-radius:14px;overflow:hidden}
+.tbl th{font-size:11.5px;font-weight:700;color:var(--ink2);text-align:left;padding:9px 12px;background:#F6F8FB;border-bottom:1px solid var(--rule);white-space:nowrap}
+.tbl td{font-size:12px;line-height:1.6;color:var(--ink2);padding:8px 12px;border-bottom:1px dashed #E2E8F0;vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tbl code{font-family:var(--mono);font-size:11px;color:#0f1b2d;background:#F1F5F9;padding:1px 5px;border-radius:4px}
+.tbl .good{color:#15803d;font-weight:700}
+.tbl .bad{color:#b91c1c;font-weight:600}
+.tbl .sw{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid rgba(15,23,42,.15);vertical-align:-2px;margin-right:5px}
+.tbl .ratio{font-weight:700;color:#15803d;font-variant-numeric:tabular-nums}
+
+/* misc blocks */
+.note{background:#fff;border:1px solid var(--rule);border-radius:14px;padding:12px 15px;font-size:12.5px;line-height:1.7;color:var(--ink2)}
+.note b{color:var(--ink);font-weight:600}
+.note.amber{background:#fffbeb;border-color:#fde68a;color:#78350f}
+.note.blue{background:#eff6ff;border-color:#bfdbfe;color:#1e3a8a}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:7px;font-size:12px;font-weight:600;white-space:nowrap;border:1px solid #cbd5e1;background:#fff;color:var(--ink2)}
+.chip.b{border-color:#bfdbfe;background:#eff6ff;color:#1d4ed8}
+.chip.a{border-color:#fde68a;background:#fffbeb;color:#92400e}
+.chip.g{border-color:#bbf7d0;background:#f0fdf4;color:#166534}
+.chip.m{border-color:#cbd5e1;background:#f8fafc;color:#475569}
+.kv{display:flex;flex-direction:column;gap:5px;margin:0;padding:0;list-style:none}
+.kv li{font-size:12px;line-height:1.6;color:var(--ink2);padding-left:12px;position:relative}
+.kv li::before{content:'';position:absolute;left:0;top:8px;width:5px;height:5px;border-radius:50%;background:#94a3b8}
+.kv b{color:var(--ink);font-weight:600}
+.kv code{font-family:var(--mono);font-size:11px;background:#f1f5f9;border-radius:4px;padding:0 4px;color:#0f1b2d}
+footer{margin-top:28px;padding:13px 4px 0;border-top:1px solid #cbd5e1;display:flex;justify-content:space-between;gap:20px;font-size:11.5px;line-height:1.6;color:var(--ink3)}
+footer b{color:var(--ink2);font-weight:600}
+</style>
+</head>
+<body>
+
+<!-- ============================================================ SHEET 1 · 总览 ============================================================ -->
+<div class="sheet on" id="s1">
+<div class="board">
+  <header class="hd">
+    <div class="hd-l">
+      <div class="kicker">DSH SESSION PROGRESS PLUGIN · v0.5 UPGRADE DESIGN · FOR REVIEW</div>
+      <h1>会话进度插件 升级设计图<span>主题 · 动效 · 稳定性 · 透明版本</span></h1>
+      <p class="sub">这是给项目所有者审核的设计稿，不是实现。方向来自 UI 设计师对 v0.4.0 的只读评估：先修状态语气与控制边界，再升级主题与动效。所有界面均为 1560 画板上的静态示意，颜色、字号、时长、状态文案即评审对象。</p>
+    </div>
+    <div class="hd-r">
+      <div class="meta-row"><span class="mchip b">v0.4.0 → v0.5 提案</span><span class="mchip">DSH 0.3.0-rc.5</span><span class="mchip">2560×1368</span><span class="mchip hot">未改代码 · 待审核</span></div>
+      <div class="legend">
+        <span class="lg"><i class="run"></i>进行中 / 可继续</span><span class="lg"><i class="hold"></i>待继续 / 已暂停</span><span class="lg"><i class="bad"></i>出错（可重试 / 不可重试）</span><span class="lg"><i class="neutral"></i>中性：已终止 / 宿主重启</span><span class="lg"><i class="ok"></i>已交付</span>
+      </div>
+    </div>
+  </header>
+
+  <section>
+    <div class="sec-h"><span class="idx">01</span><h2>三条设计主张</h2><div class="sec-note">对应评估结论：透明优先 · 控制可选 · 动效克制</div></div>
+    <div class="grid3">
+      <div class="card"><h3>透明优先</h3><p>新用户默认是<b>观察者</b>：只展示进度、阶段、诊断，<b>不隐藏宿主原生待办</b>，不发任何控制请求。</p><p>透明不是低对比：表面克制、文字清晰、状态说真话——待办没做完不再报红。</p></div>
+      <div class="card"><h3>控制可选</h3><p>暂停 / 终止 / 继续只在<b>显式开启“会话控制”</b>后出现。终止要确认并列出影响；部分失败要显示；继续要告知实际走了哪条路径。</p><p>显示层可一键恢复原生面板；控制动作本身不可撤销，界面必须事先说明。</p></div>
+      <div class="card"><h3>动效克制</h3><p>动效只解释“发生了什么变化”：进入 180ms、退出 140ms、状态切换 180ms、进度 240ms、按压 80ms。</p><p>去掉常驻无限脉冲；减少动效偏好下全部近似瞬时，信息不依赖动画传达。</p></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="idx">02</span><h2>升级全景与优先级</h2><div class="sec-note">总计约 12–18 人日 · 先 P0 后视觉</div></div>
+    <div class="grid3">
+      <div class="card"><h3>P0 · 信任与稳定基线 <span class="chip a" style="margin-left:auto">5–7 人日 · 本轮先做</span></h3>
+        <ul class="kv">
+          <li><b>状态语义</b>：拆 <code>outcome</code> / <code>planStatus</code> / <code>diagnosis</code> / <code>continuation</code>；修 <code>paused→interrupted</code> 误报；统一三处语气</li>
+          <li><b>传输可靠</b>：SSE 指数退避、不永久放弃、心跳看门狗、online/visibility 恢复、轮询降级</li>
+          <li><b>请求生命周期</b>：Abort 超时、同步防双击、响应序号、<code>/turn</code> 重试</li>
+          <li><b>控制安全</b>：终止确认与影响清单、<code>degraded/via</code> 可见、缺服务禁用并说明</li>
+          <li><b>降级语义</b>：<code>empty / stale / unavailable</code> 分离；stale 释放原生待办接管</li>
+        </ul>
+      </div>
+      <div class="card"><h3>P1 · 主题系统与可访问性 <span class="chip b" style="margin-left:auto">5–7 人日</span></h3>
+        <ul class="kv">
+          <li><b>三层 token</b>：Primitive → Semantic → Component；solid / fg / soft / on-solid 分开</li>
+          <li><b>明暗正交</b>：<code>mode</code> × <code>theme</code>，默认 host 跟随宿主；自有主题各出明暗两套</li>
+          <li><b>可读性</b>：正文 ≥12px、关键状态 15–16px；小字对比 ≥4.5:1、UI 元素 ≥3:1</li>
+          <li><b>可访问性</b>：live region 干净、唯一 ID、原生 radio / 方向键、焦点环、title 信息可见化</li>
+          <li><b>观察者默认</b>：新用户不接管、不隐藏原生待办；控制显式开启</li>
+        </ul>
+      </div>
+      <div class="card"><h3>P2 · 动效与通透质感 <span class="chip m" style="margin-left:auto">2–4 人日</span></h3>
+        <ul class="kv">
+          <li><b>动效 token</b>：按压 / 快 / 基础 / 强调四档时长 + 三条曲线</li>
+          <li><b>反馈</b>：进入退出、展开、状态切换、进度线、按钮 hover/press/pending</li>
+          <li><b>减少动效</b>：统一兜底 + 插件内“跟随系统 / 始终开启”</li>
+          <li><b>玻璃材质</b>：仅收起态+状态良好使用；alpha 0.90–0.94、blur 10–14px；不支持即实色</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="idx">03</span><h2>本册图纸导航</h2><div class="sec-note">对应文件 v0.5-upgrade-design.html#s1 … #s8，每张单独出图</div></div>
+    <table class="tbl">
+      <tr><th style="width:64px">图号</th><th style="width:250px">内容</th><th>审核要点</th><th style="width:86px">优先级</th></tr>
+      <tr><td><b>S2</b></td><td>主题系统：三层 token、对比度修正、排版、玻璃规则</td><td>状态色拆分与对比度数字是否认可；正文最小 12px 是否接受</td><td>P1</td></tr>
+      <tr><td><b>S3</b></td><td>五主题 × 明暗 实景（host / ink / paper / forest / dusk）</td><td>各皮肤浅色与深色是否都要；默认 host 跟随是否认可</td><td>P1</td></tr>
+      <tr><td><b>S4</b></td><td>状态语义与界面状态图：待继续、暂停、终止、出错、截断、重启、stale</td><td>“待继续”改琥珀不再报红；已暂停/已终止/宿主重启的语气</td><td>P0</td></tr>
+      <tr><td><b>S5</b></td><td>透明版本定位：观察者模式 vs 协作模式、设置面板、边界清单</td><td>新用户默认不接管、不隐藏原生待办；设置项措辞</td><td>P0/P1</td></tr>
+      <tr><td><b>S6</b></td><td>控制安全：终止确认框、暂停影响、继续路径透明、降级报告、缺服务禁用</td><td>终止确认文案与影响清单；继续路径是否必须逐次告知</td><td>P0</td></tr>
+      <tr><td><b>S7</b></td><td>动效规格 storyboard：8 个场景的时长与边界</td><td>时长档位、去掉常驻脉冲、减少动效兜底</td><td>P2</td></tr>
+      <tr><td><b>S8</b></td><td>稳定性：SSE 退避曲线、心跳看门狗、控制状态机、降级矩阵、回归清单</td><td>退避上限与看门狗阈值；timeout 不自动重放</td><td>P0</td></tr>
+    </table>
+  </section>
+
+  <footer><span><b>评审焦点</b>　① 状态语气与“待继续”修复　② 五主题 × 明暗范围　③ 透明版本双模式默认值　④ 动效时长与减少动效　⑤ SSE / 控制状态机阈值</span><span>DSH 会话进度插件 · 设计稿 v0.5-r1 · 2026-12-27</span></footer>
+</div>
+</div>
+
+<!-- ============================================================ SHEET 2 · 主题系统 ============================================================ -->
+<div class="sheet" id="s2">
+<div class="board">
+  <header class="hd">
+    <div class="hd-l">
+      <div class="kicker">SHEET 02 · THEME SYSTEM</div>
+      <h1>主题系统<span>三层 token · 对比度硬化 · 排版 · 玻璃边界</span></h1>
+      <p class="sub">把“颜色”从组件里拿走：组件只消费语义 token；亮蓝、亮绿、琥珀、珊瑚只做进度线/实心块/图标，不再兼任小字色，实心块上的前景由 on-solid 决定。</p>
+    </div>
+    <div class="hd-r"><div class="meta-row"><span class="mchip b">P1</span><span class="mchip">设计稿 · 待审核</span></div></div>
+  </header>
+
+  <section>
+    <div class="sec-h"><span class="idx">01</span><h2>三层 token 架构</h2><div class="sec-note">一个能力一个事实源：主题只定义变量，组件不写死色值</div></div>
+    <div class="grid3">
+      <div class="card"><h3>① Primitive 色阶</h3><p>只存色值，不直接被组件使用。</p>
+        <div class="chips" style="margin-top:9px">
+          <span class="chip m"><span class="sw" style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#2563eb;margin-right:5px"></span>blue-600</span>
+          <span class="chip m"><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#6ea8ff;margin-right:5px"></span>blue-300</span>
+          <span class="chip m"><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#fbbf24;margin-right:5px"></span>amber-400</span>
+          <span class="chip m"><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#15803d;margin-right:5px"></span>green-700</span>
+        </div>
+      </div>
+      <div class="card"><h3>② Semantic 语义</h3><p>按明暗模式定义：surface / text / border / accent / status / focus / shadow。</p>
+        <div class="chips" style="margin-top:9px">
+          <span class="chip b">accent-solid</span><span class="chip b">accent-fg</span><span class="chip b">on-solid</span><span class="chip b">soft</span><span class="chip b">surface</span><span class="chip b">focus-ring</span>
+        </div>
+      </div>
+      <div class="card"><h3>③ Component 组件</h3><p>dock / tail / chip / button / track / settings 只消费组件 token。</p>
+        <div class="chips" style="margin-top:9px">
+          <span class="chip g">--pd-ctl-primary-bg</span><span class="chip g">--pd-ctl-primary-fg</span><span class="chip g">--pd-track-fill</span><span class="chip g">--pd-diag-bg</span>
+        </div>
+      </div>
+    </div>
+    <div class="note blue" style="margin-top:12px"><b>关键拆分：</b><code>accent-solid</code>（填充/进度/强调线）与 <code>accent-fg</code>（小字）是两个值；<code>on-accent / on-ok / on-warn / on-err</code> 决定实心块上的前景。亮色主题实心块用深字或白字逐色计算，不再一律 <code>#fff</code>。</div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="idx">02</span><h2>对比度修正（评估实测 → 提案值）</h2><div class="sec-note">正文/小字 ≥ 4.5:1 · 图标/边框/焦点 ≥ 3:1</div></div>
+    <table class="tbl">
+      <tr><th style="width:290px">场景</th><th style="width:250px">v0.4 现状</th><th style="width:330px">v0.5 提案</th><th style="width:120px">对比度</th><th>说明</th></tr>
+      <tr><td><b>ink</b> 强调实心块上的字</td><td><span class="bad">硬编码 #fff on #6EA8FF</span></td><td><span class="sw" style="background:#071426"></span>#071426 on #6EA8FF</td><td class="ratio">2.41 → 7.66</td><td>glyph、当前节点序号、勾选</td></tr>
+      <tr><td><b>ink</b> 成功实心块上的字</td><td><span class="bad">#fff on #3DDC97</span></td><td><span class="sw" style="background:#04261A"></span>#04261A on #3DDC97</td><td class="ratio">1.77 → 9.16</td><td>成功徽标 / 完成图标</td></tr>
+      <tr><td><b>ink</b> 警告实心块上的字</td><td><span class="bad">#fff on #FBBF24</span></td><td><span class="sw" style="background:#2B1B00"></span>#2B1B00 on #FBBF24</td><td class="ratio">1.67 → 9.99</td><td>待继续 / 已暂停</td></tr>
+      <tr><td><b>ink</b> 错误实心块上的字</td><td><span class="bad">#fff on #F87171</span></td><td><span class="sw" style="background:#2B0B0B"></span>#2B0B0B on #F87171</td><td class="ratio">2.77 → 6.57</td><td>出错徽标 / 诊断图标</td></tr>
+      <tr><td><b>forest</b> 强调实心块上的字</td><td><span class="bad">#fff on #46D39A</span></td><td><span class="sw" style="background:#06231A"></span>#06231A on #46D39A</td><td class="ratio">1.90 → 8.74</td><td>与 ink 同一规则</td></tr>
+      <tr><td><b>dusk</b> 强调实心块上的字</td><td><span class="bad">#fff on #C49BFF</span></td><td><span class="sw" style="background:#1A0E2E"></span>#1A0E2E on #C49BFF</td><td class="ratio">2.22 → 8.27</td><td>与 ink 同一规则</td></tr>
+      <tr><td><b>paper</b> 三级文字（阶段时间）</td><td><span class="bad">#8A8175 on #FAF6EE · 3.56</span></td><td><span class="sw" style="background:#6F675C"></span>#6F675C on #FAF6EE</td><td class="ratio">3.56 → 5.17</td><td>并去掉叠加的 opacity .62/.8</td></tr>
+      <tr><td><b>paper</b> 强调色作小字</td><td><span class="bad">#2F6FED · 4.22</span></td><td><span class="sw" style="background:#1F5FD0"></span>#1F5FD0 on #FAF6EE</td><td class="ratio">4.22 → 5.40</td><td>solid 仍是 #2F6FED，fg 单独调深</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="idx">03</span><h2>排版层级与信息分层</h2><div class="sec-note">正文/遥测/按钮 ≥12px · 关键状态与百分比 15–16px · 11px 仅限非关键标签</div></div>
+    <div class="grid2">
+      <div class="card">
+        <h3>字号阶梯（v0.4 → v0.5）</h3>
+        <div style="display:flex;flex-direction:column;gap:9px;margin-top:8px">
+          <div style="display:flex;align-items:baseline;gap:12px"><span style="font-size:16px;font-weight:700;min-width:150px">62% · 进行中</span><span class="chip a">v0.4 15px / 11.5px</span><span class="chip g">v0.5 16px 700 tabular-nums</span></div>
+          <div style="display:flex;align-items:baseline;gap:12px"><span style="font-size:14px;font-weight:600;min-width:150px">需求分析与实现</span><span class="chip a">v0.4 13.5px</span><span class="chip g">v0.5 14px 600</span></div>
+          <div style="display:flex;align-items:baseline;gap:12px"><span style="font-size:12.5px;min-width:150px">原因：服务端返回 429…</span><span class="chip a">v0.4 11.5px</span><span class="chip g">v0.5 12.5px 正文</span></div>
+          <div style="display:flex;align-items:baseline;gap:12px"><span style="font-size:12px;font-weight:600;min-width:150px">暂停　终止　继续</span><span class="chip a">v0.4 11.5px</span><span class="chip g">v0.5 12px 600 · 高 26</span></div>
+          <div style="display:flex;align-items:baseline;gap:12px"><span style="font-size:11px;color:var(--ink3);min-width:150px">阶段耗时 / 代码标签</span><span class="chip a">v0.4 9–10.5px</span><span class="chip g">v0.5 11px 非关键</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>信息分层</h3>
+        <ul class="kv" style="margin-top:6px">
+          <li><b>常显（核心）</b>：状态图标 + 标题 + 状态词 + 百分比 + 进度线 + 阶段（完成/当前）。</li>
+          <li><b>摘要常显</b>：健康点 + 预计剩余（标明依据“按计划 / 按历史 / 阶段粗估”）。</li>
+          <li><b>按需展开</b>：遥测（tok/s、tokens、工具调用）、健康信号明细、子智能体、复杂度依据。</li>
+          <li><b>可访问</b>：原 title 里的解释改为可聚焦展开的说明，title 只作补充。</li>
+          <li><b>触控</b>：图标按钮 26×26、控制按钮高 26，间距 ≥4；全部有 focus-visible 焦点环。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="idx">04</span><h2>透明与毛玻璃：有限使用</h2><div class="sec-note">通透感来自轻量，不是把 alpha 调低</div></div>
+    <div class="grid3">
+      <div class="card"><h3>实色（默认）</h3><p>展开态、运行中、失败/警告态、设置面板、任何信息密集区域。<b>背景不透明，子元素不降 opacity。</b></p></div>
+      <div class="card"><h3>有限玻璃</h3><p>只用于<b>收起态 + 状态良好</b>的紧凑摘要条：surface alpha <b>0.90–0.94</b>、blur <b>10–14px</b>。文字保持完全不透明。</p></div>
+      <div class="card"><h3>回退</h3><p>浏览器不支持 backdrop-filter、<code>prefers-reduced-transparency</code>、失败/离线/高对比模式 → <b>一律实色</b>。对比度按最坏背景验证。</p></div>
+    </div>
+    <div class="tk" data-t="host" data-m="light" style="margin-top:14px;background:linear-gradient(120deg,#e8eef8 0%,#f7ece2 42%,#e3f1ec 72%,#ece6f8 100%)">
+      <div class="tk-cap"><b>收起态对比（示意，非真实宿主背景）</b><span>左：玻璃 alpha .92 · blur 12px　|　右：实色回退</span></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+        <div class="dk" style="background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(12px);padding:9px 13px 9px;border-radius:13px">
+          <div class="dk-top"><span class="dk-glyph" style="width:22px;height:22px;font-size:11px"><i class="ico play"></i></span><span class="dk-title" style="font-size:13px">需求分析与实现</span><span class="dk-basis">按计划</span><span class="dk-meta"><span class="dk-state">进行中</span><span class="dk-pct" style="font-size:15px">62%</span><span class="icbtn"><i class="ico chev" style="transform:rotate(180deg)"></i></span></span></div>
+        </div>
+        <div class="dk" style="padding:9px 13px 9px;border-radius:13px">
+          <div class="dk-top"><span class="dk-glyph" style="width:22px;height:22px;font-size:11px"><i class="ico play"></i></span><span class="dk-title" style="font-size:13px">需求分析与实现</span><span class="dk-basis">按计划</span><span class="dk-meta"><span class="dk-state">进行中</span><span class="dk-pct" style="font-size:15px">62%</span><span class="icbtn"><i class="ico chev" style="transform:rotate(180deg)"></i></span></span></div>
+        </div>
+      </div>
+      <div class="annot">只有“收起态且状态良好”允许玻璃；运行中展开、出错、暂停、设置面板一律实色。不支持时右侧实色是唯一回退。</div>
+    </div>
+  </section>
+
+  <footer><span><b>S2 审核点</b>　状态色拆分与对比度提案是否认可；正文最小 12px 是否接受；玻璃只用于收起态是否同意</span><span>v0.5-upgrade-design · S2</span></footer>
+</div>
+</div>
+
+<!-- ============================================================ SHEET 3 · 五主题 × 明暗 ============================================================ -->
+<div class="sheet" id="s3">
+<div class="board">
+  <header class="hd">
+    <div class="hd-l">
+      <div class="kicker">SHEET 03 · THEMES × MODES</div>
+      <h1>五主题 × 明暗<span>mode 与 theme 正交 · 默认 host 跟随宿主</span></h1>
+      <p class="sub">主题不再把“墨蓝=暗色、暖纸=亮色”写死：每个主题都有浅色与深色两套语义 token。host 完全继承宿主并随宿主实时切换；自有主题只替换识别色与冷暖倾向。</p>
+    </div>
+    <div class="hd-r"><div class="meta-row"><span class="mchip b">P1</span><span class="mchip">10 张实景 · 同构 token</span></div></div>
+  </header>
+
+  <div class="note" style="margin-top:18px"><b>怎么读这张图：</b>每张卡是一套 <code>theme × mode</code>。卡内上方是运行中的展开 dock（标题 14px、状态 12px、百分比 16px、按钮 26 高），下方一排实心徽标展示 <code>on-solid</code> 前景：继续（accent）、成功（ok）、待继续/暂停（warn）、出错（err）、中性（mut）。对比度均为按纯卡片底计算。</div>
+
+  <div class="grid2" style="margin-top:16px">
+
+    <div class="tk" data-t="host" data-m="light">
+      <div class="tk-cap"><b>HOST · 跟随宿主 · 浅色</b><span>theme=host mode=light</span></div>
+      <div class="dk"><div class="dk-top"><span class="dk-glyph"><i class="ico play"></i></span><span class="dk-title">需求分析与实现</span><span class="dk-basis">按计划</span><span class="dk-meta"><span class="dk-state">进行中</span><span class="dk-health"><i></i>健康</span><span class="dk-eta">约 3 分钟</span><span class="dk-acts"><span class="btn ghost sm"><i class="ico pause"></i>暂停</span><span class="btn danger sm"><i class="ico stop"></i>终止</span><span class="icbtn"><i class="ico copy"></i></span><span class="icbtn"><i class="ico gear"></i></span></span><span class="dk-pct">62%</span></span></div><div class="dk-track"><i style="width:62%"></i></div><div class="dk-foot"><span class="stg done"><b>✓</b>需求分析<em>1.2s</em></span><span class="stg cur">方案设计<em>8.4s</em></span><span class="stg">编码实现</span><span class="stg">验证</span><span class="dk-note">已完成 2/5 阶段 · <b>预计 12:41 完成</b></span></div></div>
+      <div class="pills"><span class="pill acc">▶ 继续</span><span class="pill ok">✓ 成功</span><span class="pill warn">‖ 待继续</span><span class="pill err">! 出错</span><span class="pill mut">■ 已终止</span><span class="pill fg">accent-fg 小字</span></div>
+    </div>
+
+    <div class="tk" data-t="host" data-m="dark">
+      <div class="tk-cap"><b>HOST · 跟随宿主 · 深色</b><span>theme=host mode=dark</span></div>
+      <div class="dk"><div class="dk-top"><span class="dk-glyph"><i class="ico play"></i></span><span class="dk-title">需求分析与实现</span><span class="dk-basis">按计划</span><span class="dk-meta"><span class="dk-state">进行中</span><span class="dk-health"><i></i>健康</span><span class="dk-eta">约 3 分钟</span><span class="dk-acts"><span class="btn ghost sm"><i class="ico pause"></i>暂停</span><span class="btn danger sm"><i class="ico stop"></i>终止</span><span class="icbtn"><i class="ico copy"></i></span><span class="icbtn"><i class="ico gear"></i></span></span><span class="dk-pct">62%</span></span></div><div class="dk-track"><i style="width:62%"></i></div><div class="dk-foot"><span class="stg done"><b>✓</b>需求分析<em>1.2s</em></span><span class="stg cur">方案设计<em>8.4s</em></span><span class="stg">编码实现</span><span class="stg">验证</span><span class="dk-note">已完成 2/5 阶段 · <b>预计 12:41 完成</b></span></div></div>
+      <div class="pills"><span class="pill acc">▶ 继续</span><span class="pill ok">✓ 成功</span><span class="pill warn">‖ 待继续</span><span class="pill err">! 出错</span><span class="pill mut">■ 已终止</span><span class="pill fg">accent-fg 小字</span></div>
+    </div>
+
+    <div class="tk" data-t="ink" data-m="light">
+      <div class="tk-cap"><b>INK 墨蓝 · 浅色</b><span>theme=ink mode=light</span></div>
+      <div class="dk"><div class="dk-top"><span class="dk-glyph"><i class="ico play"></i></span><span class="dk-title">需求分析与实现</span><span class="dk-basis">按计划</span><span class="dk-meta"><span class="dk-state">进行中</span><span class="dk-health"><i></i>健康</span><span class="dk-eta">约 3 分钟</span><span class="dk-acts"><span class="btn ghost sm"><i class="ico pause"></i>暂停</span><span class="btn danger sm"><i class="ico stop"></i>终止</span><span class="icbtn"><i class="ico copy"></i></span><span class="icbtn"><i class="ico gear"></i></span></span><span class="dk-pct">62%</span></span></div><div class="dk-track"><i style="width:62%"></i></div><div class="dk-foot"><span class="stg done"><b>✓</b>需求分析<em>1.2s</em></span><span class="stg cur">方案设计<em>8.4s</em></span><span class="stg">编码实现</span><span class="stg">验证</span><span class="dk-note">已完成 2/5 阶段 · <b>预计 12:41 完成</b></span></div></div>
+      <div class="pills"><span class="pill acc">▶ 继续</span><span class="pill ok">✓ 成功</span><span class="pill warn">‖ 待继续</span><span class="pill err">! 出错</span><span class="pill mut">■ 已终止</span><span class="pill fg">accent-fg 小字</span></div>
+    </div>
+
+    <div class="tk" data-t="ink" data-m="dark">
+      <div class="tk-cap"><b>INK 墨蓝 · 深色</b><span>theme=ink mode=dark</span></div>
+      <div class="dk"><div class="dk-top"><span class="dk-glyph"><i class="ico play"></i></span><span class="dk-title">需求分析与实现</span><span class="dk-basis">按计划</span><span class="dk-meta"><span class="dk-state">进行中</span><span class="dk-health"><i></i>健康</span><span class="dk-eta">约 3 分钟</span><span class="dk-acts"><span class="btn ghost sm"><i class="ico pause"></i>暂停</span><span class="btn danger sm"><i class="ico stop"></i>终止</span><span class="icbtn"><i class="ico copy"></i></span><span class="icbtn"><i class="ico gear"></i></span></span><span class="dk-pct">62%</span></span></div><div class="dk-track"><i style="width:62%"></i></div><div class="dk-foot"><span class="stg done"><b>✓</b>需求分析<em>1.2s</em></span><span class="stg cur">方案设计<em>8.4s</em></span><span class="stg">编码实现</span><span class="stg">验证</span><span class="dk-note">已完成 2/5 阶段 · <b>预计 12:41 完成</b></span></div></div>
+      <div class="pills"><span class="pill acc">▶ 继续</span><span class="pill ok">✓ 成功</span><span class="pill warn">‖ 待继续</span><span class="pill err">! 出错</span><span class="pill mut">■ 已终止</span><span class="pill fg">accent-fg 小字</span></div>
+    </div>
+
+    <div class="tk" data-t="paper" data-m="light">
+      <div class="tk-cap"><b>PAPER 暖纸 · 浅色</b><span>theme=paper mode=light</span></div>
+      <div class="dk"><div class="dk-top"><span class="dk-glyph"><i class="ico play"></i></span><span class="dk-title">需求分析与实现</span><span class="dk-basis">按计划</span><span class="dk-meta"><span class="dk-state">进行中</span><span class="dk-health"><i></i>健康</span><span class="dk-eta">约 3 分钟</span><span class="dk-acts"><span class="btn ghost sm"><i class="ico pause"></i>暂停</span><span class="btn danger sm"><i class="ico stop"></i>终止</span><span class="icbtn"><i class="ico copy"></i></span><span class="icbtn"><i class="ico gear"></i></span></span><span class="dk-pct">62%</span></span></div><div class="dk-track"><i style="width:62%"></i></div><div class="dk-foot"><span class="stg done"><b>✓</b>需求分析<em>1.2s</em></span><span class="stg cur">方案设计<em>8.4s</em></span><span class="stg">编码实现</span><span class="stg">验证</span><span class="dk-note">已完成 2/5 阶段 · <b>预计 12:41 完成</b></span></div></div>
+      <div class="pills"><span class="pill acc">▶ 继续</span><span class="pill ok">✓ 成功</span><span class="pill warn">‖ 待继续</span><span class="pill err">! 出错</span><span class="pill mut">■ 已终止</span><span class="pill fg">accent-fg 小字</span></div>
+    </div>
+
+    <div class="tk" data-t="paper" data-m="dark">
+      <div class="tk-cap"><b>PAPER 暖纸 · 深色（新增）</b><span>theme=paper mode=dark</span></div>
+      <div class="dk"><div class="dk-top"><span class="dk-glyph"><i class="ico play"></i></span><span class="dk-title">需求分析与实现</span><span class="dk-basis">按计划</span><span class="dk-meta"><span class="dk-state">进行中</span><span class="dk-health"><i></i>健康</span><span class="dk-eta">约 3 分钟</span><span class="dk-acts"><span class="btn ghost sm"><i class="ico pause"></i>暂停</span><span class="btn danger sm"><i class="ico stop"></i>终止</span><span class="icbtn"><i class="ico copy"></i></span><span class="icbtn"><i class="ico gear"></i></span></span><span class="dk-pct">62%</span></span></div><div class="dk-track"><i style="width:62%"></i></div><div class="dk-foot"><span class="stg done"><b>✓</b>需求分析<em>1.2s</em></span><span class="stg cur">方案设计<em>8.4s</em></span><span class="stg">编码实现</span><span class="stg">验证</span><span class="dk-note">已完成 2/5 阶段 · <b>预计 12:41 完成</b></span></div></div>
+      <div class="pills"><span class="pill acc">▶ 继续</span><span class="pill ok">✓ 成功</span><span class="pill warn">‖ 待继续</span><span class="pill err">! 出错</span><span class="pill mut">■ 已终止</span><span class="pill fg">accent-fg 小字</span></div>
+    </div>
+
+    <div class="tk" data-t="forest" data-m="light">
+      <div class="tk-cap"><b>FOREST 松林 · 浅色（新增）</b><span>theme=forest mode=light</span></div>
+      <div class="dk"><div class="dk-top"><span class="dk-glyph"><i class="ico play"></i></span><span class="dk-title">需求分析与实现</span><span class="dk-basis">按计划</span><span class="dk-meta"><span class="dk-state">进行中</span><span class="dk-health"><i></i>健康</span><span class="dk-eta">约 3 分钟</span><span class="dk-acts"><span class="btn ghost sm"><i class="ico pause"></i>暂停</span><span class="btn danger sm"><i class="ico stop"></i>终止</span><span class="icbtn"><i class="ico copy"></i></span><span class="icbtn"><i class="ico gear"></i></span></span><span class="dk-pct">62%</span></span></div><div class="dk-track"><i style="width:62%"></i></div><div class="dk-foot"><span class="stg done"><b>✓</b>需求分析<em>1.2s</em></span><span class="stg cur">方案设计<em>8.4s</em></span><span class="stg">编码实现</span><span class="stg">验证</span><span class="dk-note">已完成 2/5 阶段 · <b>预计 12:41 完成</b></span></div></div>
+      <div class="pills"><span class="pill acc">▶ 继续</span><span class="pill ok">✓ 成功</span><span class="pill warn">‖ 待继续</span><span class="pill err">! 出错</span><span class="pill mut">■ 已终止</span><span class="pill fg">accent-fg 小字</span></div>
+    </div>
+
+    <div class="tk" data-t="forest" data-m="dark">
+      <div class="tk-cap"><b>FOREST 松林 · 深色</b><span>theme=forest mode=dark</span></div>
+      <div class="dk"><div class="dk-top"><span class="dk-glyph"><i class="ico play"></i></span><span class="dk-title">需求分析与实现</span><span class="dk-basis">按计划</span><span class="dk-meta"><span class="dk-state">进行中</span><span class="dk-health"><i></i>健康</span><span class="dk-eta">约 3 分钟</span><span class="dk-acts"><span class="btn ghost sm"><i class="ico pause"></i>暂停</span><span class="btn danger sm"><i class="ico stop"></i>终止</span><span class="icbtn"><i class="ico copy"></i></span><span class="icbtn"><i class="ico gear"></i></span></span><span class="dk-pct">62%</span></span></div><div class="dk-track"><i style="width:62%"></i></div><div class="dk-foot"><span class="stg done"><b>✓</b>需求分析<em>1.2s</em></span><span class="stg cur">方案设计<em>8.4s</em></span><span class="stg">编码实现</span><span class="stg">验证</span><span class="dk-note">已完成 2/5 阶段 · <b>预计 12:41 完成</b></span></div></div>
+      <div class="pills"><span class="pill acc">▶ 继续</span><span class="pill ok">✓ 成功</span><span class="pill warn">‖ 待继续</span><span class="pill err">! 出错</span><span class="pill mut">■ 已终止</span><span class="pill fg">accent-fg 小字</span></div>
+    </div>
+
+    <div class="tk" data-t="dusk" data-m="light">
+      <div class="tk-cap"><b>DUSK 暮紫 · 浅色（新增）</b><span>theme=dusk mode=light</span></div>
+      <div class="dk"><div class="dk-top"><span class="dk-glyph"><i class="ico play"></i></span><span class="dk-title">需求分析与实现</span><span class="dk-basis">按计划</span><span class="dk-meta"><span class="dk-state">进行中</span><span class="dk-health"><i></i>健康</span><span class="dk-eta">约 3 分钟</span><span class="dk-acts"><span class="btn ghost sm"><i class="ico pause"></i>暂停</span><span class="btn danger sm"><i class="ico stop"></i>终止</span><span class="icbtn"><i class="ico copy"></i></span><span class="icbtn"><i class="ico gear"></i></span></span><span class="dk-pct">62%</span></span></div><div class="dk-track"><i style="width:62%"></i></div><div class="dk-foot"><span class="stg done"><b>✓</b>需求分析<em>1.2s</em></span><span class="stg cur">方案设计<em>8.4s</em></span><span class="stg">编码实现</span><span class="stg">验证</span><span class="dk-note">已完成 2/5 阶段 · <b>预计 12:41 完成</b></span></div></div>
+      <div class="pills"><span class="pill acc">▶ 继续</span><span class="pill ok">✓ 成功</span><span class="pill warn">‖ 待继续</span><span class="pill err">! 出错</span><span class="pill mut">■ 已终止</span><span class="pill fg">accent-fg 小字</span></div>
+    </div>
+
+    <div class="tk" data-t="dusk" data-m="dark">
+      <div class="tk-cap"><b>DUSK 暮紫 · 深色</b><span>theme=dusk mode=dark</span></div>
+      <div class="dk"><div class="dk-top"><span class="dk-glyph"><i class="ico play"></i></span><span class="dk-title">需求分析与实现</span><span class="dk-basis">按计划</span><span class="dk-meta"><span class="dk-state">进行中</span><span class="dk-health"><i></i>健康</span><span class="dk-eta">约 3 分钟</span><span class="dk-acts"><span class="btn ghost sm"><i class="ico pause"></i>暂停</span><span class="btn danger sm"><i class="ico stop"></i>终止</span><span class="icbtn"><i class="ico copy"></i></span><span class="icbtn"><i class="ico gear"></i></span></span><span class="dk-pct">62%</span></span></div><div class="dk-track"><i style="width:62%"></i></div><div class="dk-foot"><span class="stg done"><b>✓</b>需求分析<em>1.2s</em></span><span class="stg cur">方案设计<em>8.4s</em></span><span class="stg">编码实现</span><span class="stg">验证</span><span class="dk-note">已完成 2/5 阶段 · <b>预计 12:41 完成</b></span></div></div>
+      <div class="pills"><span class="pill acc">▶ 继续</span><span class="pill ok">✓ 成功</span><span class="pill warn">‖ 待继续</span><span class="pill err">! 出错</span><span class="pill mut">■ 已终止</span><span class="pill fg">accent-fg 小字</span></div>
+    </div>
+
+  </div>
+
+  <div class="note" style="margin-top:14px"><b>范围建议：</b>先硬化 <code>host + ink-dark + paper-light</code>（现有主力），再补 ink-light / paper-dark / forest 双模式 / dusk 双模式。默认 <code>theme=host</code>、<code>mode=auto</code>；宿主切明暗时 host 实时跟随、不闪白；自有主题的明暗由用户显式选择或跟随系统。</div>
+
+  <footer><span><b>S3 审核点</b>　是否接受“五主题各出明暗两套”；默认 host 跟随宿主是否认可；浅色自有主题的冷暖倾向</span><span>v0.5-upgrade-design · S3</span></footer>
+</div>
+</div>
+
+<style>
+/* extra styles for S4–S8 */
+.state-tag{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700}
+.state-tag i{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.state-tag.run i{background:#2563eb}.state-tag.hold i{background:#d97706}.state-tag.bad i{background:#dc2626}.state-tag.neutral i{background:#64748b}.state-tag.ok i{background:#15803d}
+.state-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:9px}
+.state-head em{font-style:normal;font-family:var(--mono);font-size:11px;color:var(--ink3)}
+.seg{display:inline-flex;padding:3px;gap:2px;border-radius:10px;background:#eef2f7;border:1px solid #e2e8f0;flex-wrap:wrap}
+.seg b{display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:8px;font-size:12px;font-weight:600;color:var(--ink2);white-space:nowrap}
+.seg b.on{background:#fff;color:#1d4ed8;box-shadow:0 1px 2px rgba(15,23,42,.08)}
+.tgl{position:relative;width:36px;height:20px;border-radius:999px;background:#cbd5e1;flex:none;display:inline-block}
+.tgl::after{content:'';position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.tgl.on{background:#2563eb}.tgl.on::after{left:18px}
+.set-row{display:flex;align-items:flex-start;gap:12px;padding:11px 0;border-bottom:1px dashed #e2e8f0}
+.set-row:last-child{border-bottom:0}
+.set-row .grow{flex:1 1 auto;min-width:0}
+.set-row .nm{font-size:13px;font-weight:600;color:#0f1b2d;display:flex;align-items:center;gap:8px}
+.set-row .ds{font-size:12px;line-height:1.6;color:#64748b;margin-top:2px}
+.dlg-wrap{background:rgba(15,23,42,.42);border-radius:16px;padding:26px 22px;display:flex;align-items:center;justify-content:center;min-height:100%}
+.dlg{width:430px;max-width:100%;background:#fff;border-radius:16px;padding:18px 20px 16px;box-shadow:0 24px 60px -24px rgba(2,8,23,.55);border:1px solid #e2e8f0}
+.dlg-ico{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:10px;background:#fef2f2;color:#b91c1c;font-size:17px;font-weight:800;border:1px solid #fecaca}
+.dlg h4{margin:10px 0 4px;font-size:16px;font-weight:700;color:#0f1b2d}
+.dlg p{margin:0;font-size:12.5px;line-height:1.65;color:#3c4a5e}
+.imp{margin:9px 0 0;padding:9px 12px 9px 28px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;font-size:12.5px;line-height:1.75;color:#7f1d1d}
+.imp b{font-weight:700}
+.dlg-note{margin-top:9px;font-size:12px;line-height:1.6;color:#64748b}
+.dlg-btns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.dlg-btns .btn{height:30px;padding:0 14px;font-size:12.5px;border-radius:9px}
+.toast{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:9px;font-size:12px;font-weight:600;border:1px solid #bbf7d0;background:#f0fdf4;color:#166534;white-space:nowrap}
+.toast.b{border-color:#bfdbfe;background:#eff6ff;color:#1d4ed8}
+.toast.a{border-color:#fde68a;background:#fffbeb;color:#92400e}
+.flow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.fbox{background:#fff;border:1.5px solid #cbd5e1;border-radius:11px;padding:8px 11px;font-size:12px;line-height:1.5;color:#334155;min-width:0}
+.fbox b{display:block;font-size:12.5px;color:#0f1b2d;font-weight:700}
+.fbox code{font-family:var(--mono);font-size:10.5px;color:#64748b}
+.fbox.acc{border-color:#93c5fd;background:#eff6ff}
+.fbox.ok{border-color:#86efac;background:#f0fdf4}
+.fbox.warn{border-color:#fcd34d;background:#fffbeb}
+.fbox.bad{border-color:#fca5a5;background:#fef2f2}
+.farrow{color:#94a3b8;font-weight:700;font-size:14px;flex:none}
+.curve{background:#fff;border:1px solid var(--rule);border-radius:16px;padding:14px 16px 10px}
+.curve svg{display:block;width:100%;height:auto}
+.frame{flex:1 1 0;min-width:0;background:#f6f8fb;border:1px solid #e3e8f0;border-radius:11px;padding:9px 10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:74px}
+.frame .cap{font-family:var(--mono);font-size:10.5px;color:#64748b;white-space:nowrap}
+.frames{display:flex;gap:8px;align-items:stretch}
+.frames .farrow{align-self:center}
+.mo-row{display:grid;grid-template-columns:190px minmax(0,1fr);gap:14px;align-items:start;padding:11px 0;border-bottom:1px dashed #e2e8f0}
+.mo-row:last-child{border-bottom:0}
+.mo-name{font-size:13px;font-weight:700;color:#0f1b2d;line-height:1.5}
+.mo-name em{display:block;font-style:normal;font-family:var(--mono);font-size:10.5px;font-weight:500;color:#64748b;margin-top:2px}
+.mo-desc{font-size:12px;line-height:1.65;color:var(--ink2)}
+.mo-desc b{color:var(--ink);font-weight:600}
+</style>
+
+<!-- ============================================================ SHEET 4 · 状态语义 ============================================================ -->
+<div class="sheet" id="s4">
+<div class="board">
+  <header class="hd">
+    <div class="hd-l">
+      <div class="kicker">SHEET 04 · STATE SEMANTICS &amp; UI STATES</div>
+      <h1>状态语义与界面状态图<span>待继续不再报红 · 暂停 / 终止 / 重启各有语气</span></h1>
+      <p class="sub">v0.4 用一个 state 同时表达“执行结果、计划是否做完、是否用户主动、能否继续”，导致正常完成但待办未完成被显示成红色错误。v0.5 拆成四个正交维度，语气由 outcome + diagnosis.code 统一推导，服务端与客户端共用同一张映射表。</p>
+    </div>
+    <div class="hd-r"><div class="meta-row"><span class="mchip hot">P0 · 本轮先修</span><span class="mchip">设计稿 · 待审核</span></div></div>
+  </header>
+
+  <section>
+    <div class="sec-h"><span class="idx">01</span><h2>状态模型：四个正交维度</h2><div class="sec-note">旧协议里的 paused 只在边界适配器转换，服务端不再输出</div></div>
+    <div class="grid4">
+      <div class="card"><h3>outcome · 执行结果</h3>
+        <div class="chips" style="margin-top:6px"><span class="chip b">running</span><span class="chip g">completed</span><span class="chip" style="border-color:#fca5a5;background:#fef2f2;color:#b91c1c">failed</span><span class="chip a">truncated</span><span class="chip m">interrupted</span><span class="chip a">stopped</span><span class="chip m">terminated</span></div>
+        <p style="margin-top:8px">只回答“这一轮怎么结束的”。<b>不再</b>因为待办没做完就输出 paused。</p>
+      </div>
+      <div class="card"><h3>planStatus · 计划完成度</h3>
+        <div class="chips" style="margin-top:6px"><span class="chip m">none</span><span class="chip g">complete</span><span class="chip a">remaining</span></div>
+        <p style="margin-top:8px">独立判断待办是否还有剩余；决定是否出现“待继续”，不影响执行结果。</p>
+      </div>
+      <div class="card"><h3>diagnosis.code · 诊断码</h3>
+        <div class="chips" style="margin-top:6px"><span class="chip m">TODO_REMAINING</span><span class="chip m">PAUSED_BY_USER</span><span class="chip m">TERMINATED_BY_USER</span><span class="chip m">HOST_RESTARTED</span><span class="chip m">RATE_LIMIT</span><span class="chip m">MAX_TOKENS</span><span class="chip m">…</span></div>
+        <p style="margin-top:8px">回答“为什么”。每码给出原因、结论、verdict（可重试 / 可继续 / 需处理 / 中性）与下一步。</p>
+      </div>
+      <div class="card"><h3>continuation · 可否继续</h3>
+        <div class="chips" style="margin-top:6px"><span class="chip g">available</span><span class="chip m">unavailable + reason</span></div>
+        <p style="margin-top:8px">与按钮能力同源：<code>available=false</code> 时按钮禁用并写明原因；不出现“点了才知道不行”。</p>
+      </div>
+    </div>
+    <div class="note blue" style="margin-top:12px"><b>语气映射（唯一事实源）：</b><code>running / delivered</code> → accent / ok　·　<code>completed + planStatus=remaining</code>、<code>stopped</code>、<code>truncated</code> → 琥珀 hold　·　<code>failed</code> → 红 err（可重试与否由 verdict 区分）　·　<code>terminated</code>、<code>interrupted(HOST_RESTARTED)</code> → 中性 slate　·　旧 <code>paused</code> 仅在适配层映射。</div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="idx">02</span><h2>界面状态图</h2><div class="sec-note">dock 与轮末提示条（TurnEndTail）共用同一份 diagnosis 数据</div></div>
+    <div class="grid2">
+
+      <div class="stage">
+        <div class="state-head"><span class="state-tag run"><i></i>进行中 · running</span><em>outcome=running · accent</em></div>
+        <div class="tk" data-t="host" data-m="light" style="background:#f6f8fb">
+          <div class="dk"><div class="dk-top"><span class="dk-glyph"><i class="ico play"></i></span><span class="dk-title">需求分析与实现</span><span class="dk-basis">按计划</span><span class="dk-meta"><span class="dk-state">进行中</span><span class="dk-health"><i></i>健康</span><span class="dk-eta">约 3 分钟</span><span class="dk-acts"><span class="btn ghost sm"><i class="ico pause"></i>暂停</span><span class="btn danger sm"><i class="ico stop"></i>终止</span><span class="icbtn"><i class="ico copy"></i></span><span class="icbtn"><i class="ico gear"></i></span></span><span class="dk-pct">62%</span></span></div><div class="dk-track"><i style="width:62%"></i></div><div class="dk-foot"><span class="stg done"><b>✓</b>需求分析<em>1.2s</em></span><span class="stg cur">方案设计<em>8.4s</em></span><span class="stg">编码实现</span><span class="stg">验证</span><span class="dk-note">已完成 2/5 阶段 · <b>预计 12:41 完成</b></span></div></div>
+        </div>
+        <div class="annot"><b>触发：</b>回合进行中。暂停/终止只在协作模式开启且宿主服务可用时出现；按钮高 26、focus-visible 焦点环、禁用时写明原因。</div>
+      </div>
+
+      <div class="stage">
+        <div class="state-head"><span class="state-tag hold"><i></i>待继续 · completed + 待办未完成</span><em>planStatus=remaining · hold 琥珀</em></div>
+        <div class="tk" data-t="host" data-m="light" style="background:#f6f8fb">
+          <div class="tl hold"><span class="tl-ico">‖</span><div class="tl-main"><div class="tl-title">本轮待继续 <span class="code">TODO_REMAINING</span><span class="dg-verdict hold" style="height:22px">可继续</span></div><div class="tl-line">本轮已完成，待办还有 <b>2 项</b>未完成：补充测试、更新文档。</div></div><div class="tl-btns"><span class="btn hold sm"><i class="ico play"></i>继续</span><span class="btn ghost sm"><i class="ico copy"></i>复制</span></div></div>
+          <div class="annot" style="margin-top:9px">dock 同步使用琥珀 hold 语气与“待继续”文案，<b>不再映射成 interrupted，也不再标红</b>。</div>
+        </div>
+        <div class="annot"><b>触发：</b>回合正常结束且待办未完成。<b>继续</b> = 新开一轮续做剩余待办，界面提示会重新计费。</div>
+      </div>
+
+      <div class="stage">
+        <div class="state-head"><span class="state-tag bad"><i></i>出错 · failed（可重试）</span><em>diagnosis.code=RATE_LIMIT · err</em></div>
+        <div class="tk" data-t="host" data-m="light" style="background:#f6f8fb">
+          <div class="dk bad"><div class="dk-top"><span class="dk-glyph bad">!</span><span class="dk-title">需求分析与实现</span><span class="dk-basis">按计划</span><span class="dk-meta"><span class="dk-state bad">已出错</span><span class="dk-eta" style="color:var(--err-fg)">第 3 步</span></span></div><div class="dk-track"><i style="width:34%"></i></div>
+            <div class="dg"><div class="dg-main"><div class="dg-title"><span class="dg-ico">!</span>模型服务限流 <span class="code">RATE_LIMIT</span></div><div class="dg-line"><b>原因：</b>服务端返回 429，请求被限流。</div><div class="dg-line"><b>结论：</b>本轮中断于“编码实现”，已完成的内容已保留，可重试或继续。</div><div class="dg-actions"><span class="btn primary sm"><i class="ico retry"></i>重试并继续</span><span class="btn ghost sm"><i class="ico copy"></i>复制诊断</span></div></div><span class="dg-verdict retry">可重试</span></div>
+          </div>
+        </div>
+        <div class="annot"><b>触发：</b>turn/end error 且码可重试。原因/结论/verdict 一行说清；<b>重试并继续</b>优先走原生 retry（空内容，不新增用户消息）。</div>
+      </div>
+
+      <div class="stage">
+        <div class="state-head"><span class="state-tag hold"><i></i>已暂停 · stopped</span><em>diagnosis.code=PAUSED_BY_USER · hold</em></div>
+        <div class="tk" data-t="host" data-m="light" style="background:#f6f8fb">
+          <div class="dk hold"><div class="dk-top"><span class="dk-glyph hold"><i class="ico pause"></i></span><span class="dk-title">需求分析与实现</span><span class="dk-basis">按计划</span><span class="dk-meta"><span class="dk-state hold">已暂停</span><span class="dk-eta" style="color:var(--warn-fg)">保留进度</span><span class="dk-acts"><span class="btn hold sm"><i class="ico play"></i>继续</span><span class="icbtn"><i class="ico copy"></i></span></span><span class="dk-pct">62%</span></span></div><div class="dk-track"><i style="width:62%"></i></div>
+            <div class="dg hold"><div class="dg-main"><div class="dg-title"><span class="dg-ico"><i class="ico pause"></i></span>已暂停 <span class="code">PAUSED_BY_USER</span></div><div class="dg-line">你暂停了本轮；进度与待办已保留，<b>排队消息未被清空</b>。</div></div><span class="dg-verdict hold">可继续</span></div>
+          </div>
+        </div>
+        <div class="annot"><b>触发：</b>用户暂停（cancel kind=user, keepInbox=true）。琥珀 hold；不显示为失败，不报红。</div>
+      </div>
+
+      <div class="stage">
+        <div class="state-head"><span class="state-tag neutral"><i></i>已终止 · terminated</span><em>diagnosis.code=TERMINATED_BY_USER · 中性</em></div>
+        <div class="tk" data-t="host" data-m="light" style="background:#f6f8fb">
+          <div class="dk neutral"><div class="dk-top"><span class="dk-glyph neutral"><i class="ico stop"></i></span><span class="dk-title">需求分析与实现</span><span class="dk-basis">按计划</span><span class="dk-meta"><span class="dk-state neutral">已终止</span><span class="dk-acts"><span class="btn ghost sm"><i class="ico play"></i>继续</span></span><span class="dk-pct">48%</span></span></div><div class="dk-track"><i style="width:48%"></i></div>
+            <div class="dg neutral"><div class="dg-main"><div class="dg-title"><span class="dg-ico"><i class="ico stop"></i></span>已终止 <span class="code">TERMINATED_BY_USER</span></div><div class="dg-line">你终止了本轮；排队消息已清空（<b>2 条</b>），已完成的步骤保留。</div></div><span class="dg-verdict neutral">可继续 · 新开一轮</span></div>
+          </div>
+        </div>
+        <div class="annot"><b>触发：</b>用户确认终止（cancel kind=hook, keepInbox=false）。中性 slate，不报红；继续会新开一轮。</div>
+      </div>
+
+      <div class="stage">
+        <div class="state-head"><span class="state-tag neutral"><i></i>宿主已重启 · interrupted</span><em>diagnosis.code=HOST_RESTARTED · 中性</em></div>
+        <div class="tk" data-t="host" data-m="light" style="background:#f6f8fb">
+          <div class="dk neutral"><div class="dk-top"><span class="dk-glyph neutral">↻</span><span class="dk-title">需求分析与实现</span><span class="dk-basis">按计划</span><span class="dk-meta"><span class="dk-state neutral">已中断</span><span class="dk-eta" style="color:var(--t2)">可恢复</span><span class="dk-acts"><span class="btn primary sm"><i class="ico play"></i>继续</span></span><span class="dk-pct">41%</span></span></div><div class="dk-track"><i style="width:41%"></i></div>
+            <div class="dg neutral"><div class="dg-main"><div class="dg-title"><span class="dg-ico">↻</span>宿主已重启 <span class="code">HOST_RESTARTED</span></div><div class="dg-line">宿主进程在任务中途退出；已完成步骤保留，点击继续接续剩余工作。</div><div class="dg-actions"><span class="btn primary sm"><i class="ico play"></i>继续</span><span class="btn ghost sm"><i class="ico copy"></i>复制诊断</span></div></div><span class="dg-verdict neutral">可继续</span></div>
+          </div>
+        </div>
+        <div class="annot"><b>触发：</b>非 live 会话的日志尾部仍有未闭合的 open turn。诊断块与外框同为中性，不再一处中性一处报红。</div>
+      </div>
+
+      <div class="stage">
+        <div class="state-head"><span class="state-tag hold"><i></i>输出截断 · truncated</span><em>diagnosis.code=MAX_TOKENS · hold</em></div>
+        <div class="tk" data-t="host" data-m="light" style="background:#f6f8fb">
+          <div class="tl hold"><span class="tl-ico">…</span><div class="tl-main"><div class="tl-title">本轮输出截断 <span class="code">MAX_TOKENS</span><span class="dg-verdict hold" style="height:22px">可继续</span></div><div class="tl-line">本轮输出达到模型上限被截断；已完成内容保留，继续将接着输出剩余部分。</div></div><div class="tl-btns"><span class="btn hold sm"><i class="ico play"></i>继续</span><span class="btn ghost sm"><i class="ico copy"></i>复制</span></div></div>
+        </div>
+        <div class="annot"><b>触发：</b>turn/end max-tokens。琥珀 hold；不再归入“已交付”。</div>
+      </div>
+
+      <div class="stage">
+        <div class="state-head"><span class="state-tag neutral"><i></i>数据过期 · stale（网络/解析失败）</span><em>保留 last-good · 降饱和 · 只读</em></div>
+        <div class="tk" data-t="host" data-m="light" style="background:#f6f8fb">
+          <div class="dk stale neutral"><div class="dk-top"><span class="dk-glyph neutral"><i class="ico play"></i></span><span class="dk-title">需求分析与实现</span><span class="dk-basis">上次快照</span><span class="dk-meta"><span class="dk-state neutral">已离线</span><span class="dk-eta" style="color:var(--t2)">数据可能滞后 12 秒</span><span class="dk-acts"><span class="btn ghost sm off"><i class="ico pause"></i>暂停</span><span class="btn danger sm off"><i class="ico stop"></i>终止</span></span><span class="dk-pct">62%</span></span></div><div class="dk-track"><i style="width:62%"></i></div>
+            <div class="dg neutral"><div class="dg-main"><div class="dg-title"><span class="dg-ico">…</span>连接中断，正在重连 <span class="code">STALE</span></div><div class="dg-line">保留最后画面；<b>控制已禁用</b>，宿主原生待办面板已释放。恢复后自动清除本提示。</div></div><span class="dg-verdict neutral">只读</span></div>
+          </div>
+        </div>
+        <div class="annot"><b>触发：</b>瞬时网络/解析失败但手里有 last-good。降饱和 + 滞后秒数；不冒充空会话，不继续隐藏原生面板。</div>
+      </div>
+
+    </div>
+  </section>
+
+  <footer><span><b>S4 审核点</b>　“待继续”改琥珀不再报红；已暂停=琥珀、已终止/宿主重启=中性；原因/结论/verdict 的文案与位置</span><span>v0.5-upgrade-design · S4</span></footer>
+</div>
+</div>
+
+<!-- ============================================================ SHEET 5 · 透明版本 ============================================================ -->
+<div class="sheet" id="s5">
+<div class="board">
+  <header class="hd">
+    <div class="hd-l">
+      <div class="kicker">SHEET 05 · TRANSPARENT EDITION</div>
+      <h1>透明版本定位<span>默认只读观察 · 需要时显式接管 · 控制有交代</span></h1>
+      <p class="sub">v0.4 已会取消回合、暂停/恢复 goal、代用户决定原生续跑、投递续做消息，还默认隐藏宿主原生待办——不能再无条件自称“只读/透明”。v0.5 把它拆成两档模式：新用户默认观察者，协作/控制能力逐项显式开启。</p>
+    </div>
+    <div class="hd-r"><div class="meta-row"><span class="mchip hot">P0/P1 · 定位</span><span class="mchip">设计稿 · 待审核</span></div></div>
+  </header>
+
+  <section>
+    <div class="sec-h"><span class="idx">01</span><h2>两种模式</h2><div class="sec-note">已有用户偏好保留，不强制迁移；模式随时可切回</div></div>
+    <div class="grid2">
+
+      <div class="stage">
+        <div class="state-head"><span class="state-tag ok"><i></i>观察者模式 · 推荐新用户默认</span><em>observer</em></div>
+        <div class="tk" data-t="host" data-m="light" style="background:#f6f8fb">
+          <div class="dk"><div class="dk-top"><span class="dk-glyph"><i class="ico play"></i></span><span class="dk-title">需求分析与实现</span><span class="dk-basis">按计划</span><span class="dk-meta"><span class="dk-state">进行中</span><span class="dk-health"><i></i>健康</span><span class="dk-eta">约 3 分钟</span><span class="dk-acts"><span class="icbtn"><i class="ico copy"></i></span><span class="icbtn"><i class="ico gear"></i></span><span class="icbtn"><i class="ico chev"></i></span></span><span class="dk-pct">62%</span></span></div><div class="dk-track"><i style="width:62%"></i></div><div class="dk-foot"><span class="stg done"><b>✓</b>需求分析<em>1.2s</em></span><span class="stg cur">方案设计<em>8.4s</em></span><span class="stg">编码实现</span><span class="stg">验证</span></div></div>
+          <div style="margin-top:10px;background:#fff;border:1px dashed #cbd5e1;border-radius:11px;padding:9px 12px;font-size:12px;color:#4b5563;line-height:1.7">
+            <div style="font-weight:700;color:#0f1b2d;font-size:12.5px;margin-bottom:3px">待办清单 <span style="font-weight:500;color:#64748b;font-size:11.5px">· 宿主原生面板保持可见</span></div>
+            <div>☑ 读取插件源码　☑ 设计状态模型　☐ 补充测试　☐ 更新文档</div>
+          </div>
+          <div class="annot"><b>没有暂停/终止按钮，没有待办替代。</b>纯展示：进度、阶段、健康、诊断；原生待办仍是宿主自己的、可编辑的 UI。</div>
+        </div>
+        <ul class="kv" style="margin-top:11px">
+          <li><b>纯展示</b>：只读事件与投影，不调用任何写接口</li>
+          <li><b>不隐藏原生待办</b>：替代显示是独立开关，默认关</li>
+          <li><b>不发控制请求</b>：不取消、不恢复、不 decide、不注入消息</li>
+          <li><b>自动释放</b>：stale / 离线 / 关闭开关 / 卸载立即恢复原生面板</li>
+        </ul>
+      </div>
+
+      <div class="stage">
+        <div class="state-head"><span class="state-tag run"><i></i>协作 / 控制模式 · 显式开启</span><em>control</em></div>
+        <div class="tk" data-t="host" data-m="light" style="background:#f6f8fb">
+          <div class="dk"><div class="dk-top"><span class="dk-glyph"><i class="ico play"></i></span><span class="dk-title">需求分析与实现</span><span class="dk-basis">按计划</span><span class="dk-meta"><span class="dk-state">进行中</span><span class="dk-health"><i></i>健康</span><span class="dk-eta">约 3 分钟</span><span class="dk-acts"><span class="btn ghost sm"><i class="ico pause"></i>暂停</span><span class="btn danger sm"><i class="ico stop"></i>终止</span><span class="icbtn"><i class="ico gear"></i></span><span class="icbtn"><i class="ico chev"></i></span></span><span class="dk-pct">62%</span></span></div><div class="dk-track"><i style="width:62%"></i></div><div class="dk-foot"><span class="stg done"><b>✓</b>需求分析<em>1.2s</em></span><span class="stg cur">方案设计<em>8.4s</em></span><span class="stg">编码实现</span><span class="stg">验证</span></div></div>
+          <div class="annot" style="margin-top:10px"><b>逐项开启：</b>① 会话控制按钮（暂停/终止/继续）　② 替代原生待办显示（可选，仍可一键“显示原生清单”）。开启时展示影响说明。</div>
+        </div>
+        <ul class="kv" style="margin-top:11px">
+          <li><b>显式授权</b>：每个写能力有独立开关与说明；不默认开启</li>
+          <li><b>后果先说清</b>：终止需确认并列出将清空的队列条数、被中断的子智能体</li>
+          <li><b>部分成功可见</b>：降级报告（哪些子智能体未停干净）直接显示，不假装“已暂停”</li>
+          <li><b>继续路径可见</b>：结果提示实际走了原生重试 / 恢复目标 / 新开一轮续做 / 自动续跑</li>
+        </ul>
+      </div>
+
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="idx">02</span><h2>“透明”的四层含义</h2><div class="sec-note">四个都做到，这个名字才站得住</div></div>
+    <div class="grid4">
+      <div class="card"><h3>数据透明</h3><p>ETA 标明依据（按计划 / 按历史 / 阶段粗估）与置信；阶段百分比不伪装精确完成度；健康度只展示可解释信号，不把启发式 score 当客观分数。</p></div>
+      <div class="card"><h3>视觉透明</h3><p>轻量、不抢焦点、沿用宿主节奏；默认 host 跟随宿主明暗与强调色；克制表面与有限玻璃；不遮挡输入区与消息。</p></div>
+      <div class="card"><h3>行为透明</h3><p>只读默认；任何写入都由用户点击触发；继续时告知实际路径（原生重试 / 恢复目标 / 新开一轮 / 自动续跑）；部分降级必须说出来。</p></div>
+      <div class="card"><h3>可逆透明</h3><p>视觉接管关闭即恢复原生面板，卸载不残留。但必须诚实：<b>已取消的回合、已清空的队列、已发送的消息不可撤销</b>——可逆只适用于显示层。</p></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="idx">03</span><h2>设置面板（齿轮展开）</h2><div class="sec-note">示意：默认值即观察者模式；所有开关说明会做什么</div></div>
+    <div class="grid2" style="align-items:start">
+      <div class="tk" data-t="host" data-m="light" style="background:#f6f8fb">
+        <div class="dk" style="padding:14px 16px">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px"><span style="font-size:13.5px;font-weight:700;color:var(--text)">进度条设置</span><span class="icbtn"><i class="ico chev"></i></span></div>
+          <div class="set-row"><div class="grow"><div class="nm">主题</div><div style="margin-top:6px"><span class="seg"><b class="on">host 跟随宿主</b><b>ink 墨蓝</b><b>paper 暖纸</b><b>forest 松林</b><b>dusk 暮紫</b></span></div></div></div>
+          <div class="set-row"><div class="grow"><div class="nm">明暗</div><div style="margin-top:6px"><span class="seg"><b class="on">auto 跟随系统</b><b>light 浅色</b><b>dark 深色</b></span></div></div></div>
+          <div class="set-row"><div class="grow"><div class="nm">替代原生待办显示</div><div class="ds">关闭时保留宿主原生待办面板（推荐）。开启后由本插件显示只读待办摘要；数据过期、关闭开关或卸载时立即恢复原生面板。</div></div><span class="tgl"></span></div>
+          <div class="set-row"><div class="grow"><div class="nm">会话控制按钮（暂停 / 终止 / 继续）</div><div class="ds">开启后在进度条与轮末提示条上显示控制按钮。暂停可恢复；<b>终止会清空排队消息且不可撤销</b>；继续可能新开一轮并重新计费。</div></div><span class="tgl"></span></div>
+          <div class="set-row"><div class="grow"><div class="nm">减少动效</div><div style="margin-top:6px"><span class="seg"><b class="on">跟随系统</b><b>始终减少</b></span></div></div></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:11px;padding-top:10px;border-top:1px dashed #e2e8f0;font-size:12px;color:#64748b"><span>恢复默认</span><span style="color:#1d4ed8;font-weight:600">一键显示原生清单</span></div>
+        </div>
+        <div class="annot">所有开关默认如左图：<b>替代原生待办=关、会话控制=关</b>；主题 host、明暗 auto、减少动效跟随系统。</div>
+      </div>
+      <div class="card">
+        <h3>设置项的默认值与语义</h3>
+        <table class="tbl" style="border:0">
+          <tr><th style="width:160px">开关</th><th style="width:80px">默认</th><th>开启后会发生什么</th></tr>
+          <tr><td><b>主题</b></td><td>host</td><td>host 实时跟随宿主明暗与强调色；选自有主题只替换识别色与冷暖，不强制明暗。</td></tr>
+          <tr><td><b>明暗</b></td><td>auto</td><td>跟随系统/宿主；也可强制 light 或 dark（自有主题两套都有）。</td></tr>
+          <tr><td><b>替代原生待办显示</b></td><td class="bad">关</td><td>开启才隐藏宿主原生待办；任何异常（stale/卸载/开关关闭）立即释放。</td></tr>
+          <tr><td><b>会话控制按钮</b></td><td class="bad">关</td><td>开启后出现暂停/终止/继续；宿主缺服务时仍禁用并说明缺什么。</td></tr>
+          <tr><td><b>减少动效</b></td><td>跟随系统</td><td>系统偏好为 reduce 或选“始终减少”时全部动画近似归零。</td></tr>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="idx">04</span><h2>边界清单：不做什么</h2><div class="sec-note">透明版本的边界同样是卖点</div></div>
+    <div class="chips">
+      <span class="chip">不默认隐藏宿主可编辑 UI</span><span class="chip">不后台自动 resume / 重试 / 静默发“继续”</span><span class="chip">不循环拉起失败会话</span><span class="chip">不碰输入框 / 发送按钮 / 模型 / 权限设置</span><span class="chip">不改宿主主题</span><span class="chip">不向槽位外注入浮层</span><span class="chip">不写会话日志或自有持久任务状态</span><span class="chip">不做跨会话总控台</span><span class="chip">不伪造确定性（ETA 标依据/区间）</span><span class="chip">不新增网络上报 / 不存会话内容副本</span><span class="chip">不做无限脉冲 / 弹跳 / 闪烁 / 自动展开</span>
+    </div>
+  </section>
+
+  <footer><span><b>S5 审核点</b>　新用户默认观察者、控制显式开启；替代原生待办默认关；设置项措辞与边界清单</span><span>v0.5-upgrade-design · S5</span></footer>
+</div>
+</div>
+
+<!-- ============================================================ SHEET 6 · 控制安全 ============================================================ -->
+<div class="sheet" id="s6">
+<div class="board">
+  <header class="hd">
+    <div class="hd-l">
+      <div class="kicker">SHEET 06 · CONTROL SAFETY</div>
+      <h1>控制安全<span>终止要确认 · 降级要可见 · 继续路径要透明</span></h1>
+      <p class="sub">v0.4 的暂停/终止单击即执行、终止会清空人工队列却无提示、部分成功被当完全成功、continue 的 via 被忽略。v0.5 把“后果”放到点击之前与结果之后：先确认影响，再执行；执行后如实反馈。</p>
+    </div>
+    <div class="hd-r"><div class="meta-row"><span class="mchip hot">P0 · 本轮先修</span><span class="mchip">设计稿 · 待审核</span></div></div>
+  </header>
+
+  <section>
+    <div class="sec-h"><span class="idx">01</span><h2>终止确认与暂停影响</h2><div class="sec-note">终止不可撤销 → 二次确认并列出影响；暂停可恢复 → 也说明做了什么</div></div>
+    <div class="grid2" style="align-items:stretch">
+      <div class="dlg-wrap">
+        <div class="dlg">
+          <span class="dlg-ico">!</span>
+          <h4>终止本轮任务？</h4>
+          <p>“需求分析与实现”正在第 3 步 · 编码实现（62%）。终止会立即：</p>
+          <ul class="imp">
+            <li>取消正在进行的回合</li>
+            <li><b>清空排队消息 2 条</b>（不可恢复）</li>
+            <li>中断 2 个子智能体：explore-docs、test-runner</li>
+          </ul>
+          <div class="dlg-note">已完成的步骤与文件修改会保留。此操作不可撤销。</div>
+          <div class="dlg-btns"><span class="btn ghost">取消</span><span class="btn danger-solid">确认终止</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>暂停 vs 终止：影响对照</h3>
+        <table class="tbl" style="border:0;margin-top:4px">
+          <tr><th style="width:150px">动作</th><th>暂停（可恢复）</th><th>终止（不可撤销）</th></tr>
+          <tr><td><b>当前回合</b></td><td>取消，保留已完成步骤</td><td>取消，保留已完成步骤</td></tr>
+          <tr><td><b>排队消息</b></td><td class="good">保留（keepInbox:true）</td><td class="bad">清空（keepInbox:false）</td></tr>
+          <tr><td><b>goal</b></td><td>暂停 goal</td><td>不恢复，保持暂停/停止</td></tr>
+          <tr><td><b>子智能体</b></td><td>尝试中断，未停干净要报告</td><td>尝试中断，未停干净要报告</td></tr>
+          <tr><td><b>之后</b></td><td>点“继续”按实际路径恢复</td><td>点“继续”新开一轮续做</td></tr>
+        </table>
+        <p style="margin-top:9px"><b>确认框数据来源：</b>点击终止时先向宿主读取当前队列条数与运行中子智能体清单，再展示；不写死数字。若队列为 0、无子智能体，对应行不显示。</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="idx">02</span><h2>“继续”实际走了哪条路径：必须告知</h2><div class="sec-note">via 字段不再被客户端忽略；结果条常驻到下一次状态变化</div></div>
+    <table class="tbl">
+      <tr><th style="width:190px">路径 · via</th><th style="width:300px">触发条件</th><th>对用户的影响</th><th style="width:310px">界面反馈（结果条文案）</th></tr>
+      <tr><td><b>原生重试</b><br><code>native-retry</code></td><td>失败码在 CONTINUABLE_FAILURES，且宿主 conversationContinuation 投影匹配当前失败序号</td><td>空内容 retry：不新增用户消息，沿用原请求重放；仍会再次调用模型（计费）</td><td><span class="toast b">↻ 已继续 · 原生重试</span></td></tr>
+      <tr><td><b>恢复目标</b><br><code>goal-resume</code></td><td>存在被暂停的 goal 且未终止</td><td>重新驱动 goal 轮次，可能自动继续多轮直到目标完成或预算用尽</td><td><span class="toast a">▶ 已继续 · 恢复目标（可能多轮）</span></td></tr>
+      <tr><td><b>新开一轮续做</b><br><code>continue</code></td><td>无原生重试资格、无暂停 goal 时回落</td><td>注入一条续做文本开启新 turn：进入上下文并重新计费</td><td><span class="toast a">▶ 已继续 · 新开一轮续做（重新计费）</span></td></tr>
+      <tr><td><b>恢复自动续跑</b><br><code>auto-resume decide</code></td><td>仅当宿主原生会话续跑已开启并弹出了恢复卡</td><td>代用户对恢复卡选择 resume，由宿主继续该会话</td><td><span class="toast">↻ 已继续 · 恢复自动续跑</span></td></tr>
+    </table>
+    <div class="note amber" style="margin-top:12px"><b>原则：</b>能走原生重试就不新开一轮；能只恢复 goal 就不额外注入文本；每次点击后把 <code>via</code> 与计费/上下文影响显示在结果条里。用户不需要读日志才知道刚刚发生了什么。</div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="idx">03</span><h2>部分成功必须可见 · 缺服务时按钮禁用并说明</h2><div class="sec-note">对应验收：report.degraded 非空必须展示；按钮可用性先探测能力</div></div>
+    <div class="grid2">
+      <div class="stage">
+        <div class="state-head"><span class="state-tag hold"><i></i>已暂停，但未完全收敛</span><em>report.degraded 非空</em></div>
+        <div class="tk" data-t="host" data-m="light" style="background:#f6f8fb">
+          <div class="dk hold"><div class="dk-top"><span class="dk-glyph hold"><i class="ico pause"></i></span><span class="dk-title">需求分析与实现</span><span class="dk-meta"><span class="dk-state hold">部分暂停</span><span class="dk-pct">62%</span></span></div><div class="dk-track"><i style="width:62%"></i></div>
+            <div class="dg hold"><div class="dg-main"><div class="dg-title"><span class="dg-ico">!</span>已暂停，但未完全收敛 <span class="code">DEGRADED</span></div><div class="dg-line"><b>原因：</b>子智能体 2 个中 1 个未确认中断：explore-docs 仍在运行。</div><div class="dg-line"><b>结论：</b>本轮已取消、goal 已暂停、排队消息未受影响；仍有 1 个子智能体在跑。</div><div class="dg-actions"><span class="btn ghost sm"><i class="ico retry"></i>重试中断</span><span class="btn ghost sm">忽略</span><span class="btn ghost sm"><i class="ico copy"></i>复制报告</span></div></div><span class="dg-verdict hold">部分完成</span></div>
+          </div>
+        </div>
+        <div class="annot"><b>不再只看 r.ok。</b>report.errors 逐条列出哪个服务/哪个子智能体失败；成功但降级时状态写“部分暂停/部分终止”，不写“已暂停”。</div>
+      </div>
+      <div class="stage">
+        <div class="state-head"><span class="state-tag neutral"><i></i>宿主未提供控制服务</span><em>available=false · 按钮禁用</em></div>
+        <div class="tk" data-t="host" data-m="light" style="background:#f6f8fb">
+          <div class="dk"><div class="dk-top"><span class="dk-glyph"><i class="ico play"></i></span><span class="dk-title">需求分析与实现</span><span class="dk-basis">按计划</span><span class="dk-meta"><span class="dk-state">进行中</span><span class="dk-acts"><span class="btn ghost sm off"><i class="ico pause"></i>暂停</span><span class="btn danger sm off"><i class="ico stop"></i>终止</span><span class="icbtn"><i class="ico copy"></i></span><span class="icbtn"><i class="ico gear"></i></span></span><span class="dk-pct">62%</span></span></div><div class="dk-track"><i style="width:62%"></i></div>
+            <div class="dg neutral"><div class="dg-main"><div class="dg-title"><span class="dg-ico">i</span>控制不可用 <span class="code">NO_SESSION_CONTROLLER</span></div><div class="dg-line">宿主未提供 <b>sessionController</b> 服务，无法暂停/终止/继续。进度展示不受影响。</div></div><span class="dg-verdict neutral">只读</span></div>
+          </div>
+        </div>
+        <div class="annot"><b>能力先探测，按钮后出现：</b>服务缺失时按钮禁用并写明缺哪个服务；不再“恒为可点、点了才报错”。</div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="idx">04</span><h2>控制状态机：成功响应只进入 settling</h2><div class="sec-note">同步防双击 · requestId 幂等 · 超时不自动重放</div></div>
+    <div class="card">
+      <div class="flow">
+        <div class="fbox"><b>idle</b>可操作<code>按钮按 can* 显示</code></div><span class="farrow">→</span>
+        <div class="fbox acc"><b>pending(暂停中…)</b>POST 已发出<code>同步 ref 防双击</code></div><span class="farrow">→</span>
+        <div class="fbox acc"><b>settling</b>宿主已受理<code>等 /live 确认新状态</code></div><span class="farrow">→</span>
+        <div class="fbox ok"><b>confirmed</b>状态已落地<code>刷新后按钮/文案更新</code></div>
+      </div>
+      <div class="flow" style="margin-top:10px;padding-left:190px">
+        <span class="farrow" style="transform:rotate(0)">↳</span>
+        <div class="fbox bad"><b>failed</b>失败原因可见，恢复可操作<code>不自动重试破坏性动作</code></div>
+        <span class="farrow">/</span>
+        <div class="fbox warn"><b>timeout</b>结果未知，正在核对<code>释放按钮；由 /live 收敛</code></div>
+      </div>
+      <p style="margin-top:11px;font-size:12px;line-height:1.7;color:var(--ink2)">每次动作带确定性 <code>requestId</code>（sessionId + 锚点序号 + 动作派生），重复提交命中幂等；按钮 busy 期间禁用并显示“暂停中…”；POST 超时 15–20 秒后进入 timeout 提示，不自动重复发送。</p>
+    </div>
+  </section>
+
+  <footer><span><b>S6 审核点</b>　终止确认文案与影响清单；继续路径四类文案是否逐次告知；降级报告与缺服务禁用样式</span><span>v0.5-upgrade-design · S6</span></footer>
+</div>
+</div>
+
+<!-- ============================================================ SHEET 7 · 动效规格 ============================================================ -->
+<div class="sheet" id="s7">
+<div class="board">
+  <header class="hd">
+    <div class="hd-l">
+      <div class="kicker">SHEET 07 · MOTION SPEC</div>
+      <h1>动效规格<span>只动有意义的东西 · 有状态变化才动 · 可随时关闭</span></h1>
+      <p class="sub">v0.4 只有“扫光 + 呼吸”两种常驻动画，状态切换是硬切，reduced-motion 覆盖不全。v0.5 给每个动效一个目的、时长与曲线：进度用连续值驱动，状态用短促过渡，强调只留给“刚发生的变化”。</p>
+    </div>
+    <div class="hd-r"><div class="meta-row"><span class="mchip hot">P1 · 本轮先做</span><span class="mchip">设计稿 · 待审核</span></div></div>
+  </header>
+
+  <section>
+    <div class="sec-h"><span class="idx">01</span><h2>动效 token</h2><div class="sec-note">与主题 token 同级管理；宿主 reduce 偏好时全部近似归零</div></div>
+    <table class="tbl">
+      <tr><th style="width:130px">名称</th><th style="width:150px">值</th><th style="width:210px">曲线</th><th>用在哪里</th></tr>
+      <tr><td><b>fast</b></td><td><code>120ms</code></td><td><code>cubic-bezier(.2,0,0,1)</code></td><td>按下/悬停、按钮状态、小图标切换</td></tr>
+      <tr><td><b>base</b></td><td><code>220ms</code></td><td><code>cubic-bezier(.2,0,0,1)</code></td><td>颜色/语气切换、诊断块展开、按钮出现</td></tr>
+      <tr><td><b>slow</b></td><td><code>360ms</code></td><td><code>cubic-bezier(.2,0,0,1)</code></td><td>折叠/展开、面板高度变化、主题切换</td></tr>
+      <tr><td><b>progress</b></td><td><code>linear 480ms</code></td><td>—</td><td>轨道宽度：只在数值真正变化时过渡，不循环</td></tr>
+      <tr><td><b>shimmer</b></td><td><code>2.4s linear infinite</code></td><td>—</td><td>仅 running 且“最近有活动”时显示；stale/暂停/失败立即停</td></tr>
+      <tr><td><b>stagger</b></td><td><code>40ms</code></td><td>—</td><td>阶段节点依次点亮，最多 5 个</td></tr>
+    </table>
+    <div class="note amber" style="margin-top:12px"><b>v0.4 的问题：</b>呼吸动画在暂停、待机、出错时仍在播（status-dot、live-pulse），看起来像还在跑。v0.5 规定：<b>只有 outcome=running 且有活动信号时才有循环动画</b>；静止状态不允许无限脉冲、弹跳、闪烁。</div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="idx">02</span><h2>关键场景 storyboard</h2><div class="sec-note">从左到右为时间顺序；方框内为界面状态</div></div>
+    <div class="card">
+      <div class="mo-row">
+        <div class="mo-name">阶段推进<em>base 220ms · stagger 40ms</em></div>
+        <div class="frames">
+          <div class="frame"><span class="stg done" style="height:20px;padding:0 8px"><b>✓</b>需求分析</span><span class="stg cur" style="height:20px;padding:0 8px">方案设计</span><span class="cap">t+0 当前阶段</span></div>
+          <span class="farrow">→</span>
+          <div class="frame"><span class="stg done" style="height:20px;padding:0 8px"><b>✓</b>需求分析</span><span class="stg done" style="height:20px;padding:0 8px"><b>✓</b>方案设计</span><span class="stg cur" style="height:20px;padding:0 8px">编码实现</span><span class="cap">t+220 新阶段点亮</span></div>
+        </div>
+      </div>
+      <div class="mo-row">
+        <div class="mo-name">暂停确认<em>fast 120ms 按钮 · base 220ms 语气</em></div>
+        <div class="frames">
+          <div class="frame"><span class="btn ghost sm"><i class="ico pause"></i>暂停</span><span class="cap">点击</span></div>
+          <span class="farrow">→</span>
+          <div class="frame"><span class="btn ghost sm sp"><i class="ico pause"></i>暂停中…</span><span class="cap">POST 已发出 · 禁用防双击</span></div>
+          <span class="farrow">→</span>
+          <div class="frame"><span class="state-tag hold"><i></i>已暂停</span><span class="cap">/live 确认后 · 琥珀 hold 220ms</span></div>
+        </div>
+      </div>
+      <div class="mo-row">
+        <div class="mo-name">终止确认<em>无位移动画 · 即时反馈</em></div>
+        <div class="frames">
+          <div class="frame"><span class="btn danger sm"><i class="ico stop"></i>终止</span><span class="cap">点击</span></div>
+          <span class="farrow">→</span>
+          <div class="frame"><span class="toast a">终止本轮任务？</span><span class="cap">确认框列出影响</span></div>
+          <span class="farrow">→</span>
+          <div class="frame"><span class="state-tag neutral"><i></i>已终止</span><span class="cap">确认后 · 中性 slate</span></div>
+        </div>
+      </div>
+      <div class="mo-row">
+        <div class="mo-name">继续恢复<em>fast 120ms 按压 · 结果条常驻</em></div>
+        <div class="frames">
+          <div class="frame"><span class="btn primary sm"><i class="ico play"></i>继续</span><span class="cap">点击</span></div>
+          <span class="farrow">→</span>
+          <div class="frame"><span class="btn primary sm sp"><i class="ico play"></i>继续中…</span><span class="cap">请求在途</span></div>
+          <span class="farrow">→</span>
+          <div class="frame"><span class="toast b">↻ 已继续 · 原生重试</span><span class="cap">或 恢复目标 / 新开一轮</span></div>
+        </div>
+      </div>
+      <div class="mo-row">
+        <div class="mo-name">出错诊断展开<em>base 220ms 高度 · 不自动弹出</em></div>
+        <div class="frames">
+          <div class="frame"><span class="state-tag bad"><i></i>已出错</span><span class="cap">turn/end error 到达</span></div>
+          <span class="farrow">→</span>
+          <div class="frame"><span class="code">RATE_LIMIT</span><span style="font-size:11.5px;color:#7f1d1d;text-align:center">原因/结论一行行出现<br>220ms 内完成，无位移动画</span><span class="cap">诊断块展开 · 高度过渡</span></div>
+        </div>
+      </div>
+      <div class="mo-row">
+        <div class="mo-name">SSE 重连 / stale<em>slow 360ms 降饱和</em></div>
+        <div class="frames">
+          <div class="frame"><span class="state-tag run"><i></i>进行中</span><span class="cap">正常</span></div>
+          <span class="farrow">→</span>
+          <div class="frame"><span class="state-tag neutral"><i></i>已离线</span><span style="font-size:11.5px;color:#64748b">数据可能滞后 12 秒</span><span class="cap">降饱和 + 滞后计数</span></div>
+          <span class="farrow">→</span>
+          <div class="frame"><span class="state-tag run"><i></i>进行中</span><span class="cap">恢复后立即清除离线态</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="idx">03</span><h2>reduced-motion 与性能约束</h2><div class="sec-note">无障碍不是可选项；性能预算是硬约束</div></div>
+    <div class="grid2">
+      <div class="card"><h3>减少动效时</h3>
+        <ul class="kv" style="margin-top:4px">
+          <li><b>关闭</b>：shimmer、stagger、呼吸、扫光、宽度过渡、面板高度过渡</li>
+          <li><b>保留</b>：仅颜色与不透明度的 120ms 以内的瞬时切换；进度直接跳到目标值</li>
+          <li><b>不变</b>：状态语义、按钮可用性、诊断信息、结果条文案全部保留</li>
+          <li><b>检测</b>：<code>prefers-reduced-motion: reduce</code> 或设置项“始终减少”任一命中即生效</li>
+        </ul>
+      </div>
+      <div class="card"><h3>性能预算</h3>
+        <ul class="kv" style="margin-top:4px">
+          <li><b>只动</b> transform / opacity / 颜色；不动 width、height、top、left（进度条除外，且仅单条）</li>
+          <li><b>单屏循环动画 ≤ 2</b>；不可见 tab 或面板折叠时暂停</li>
+          <li><b>合成层</b>：扫光只在 running 活动期使用；静止后移除 will-change</li>
+          <li><b>测量</b>：长会话 500+ 事件下更新不引起输入区重排；60fps 为准，低端机可降到 30fps 但不掉状态</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <footer><span><b>S7 审核点</b>　动效 token 数值；“只有 running 且有活动才有循环动画”；reduced-motion 关闭清单</span><span>v0.5-upgrade-design · S7</span></footer>
+</div>
+</div>
+
+<!-- ============================================================ SHEET 8 · 稳定性 ============================================================ -->
+<div class="sheet" id="s8">
+<div class="board">
+  <header class="hd">
+    <div class="hd-l">
+      <div class="kicker">SHEET 08 · STABILITY &amp; COMPATIBILITY</div>
+      <h1>稳定性与兼容性<span>连接可退避可恢复 · 控制幂等可收敛 · 能力缺失可降级</span></h1>
+      <p class="sub">稳定性不是“多加几个 try/catch”，而是把每条失败路径都设计成可见、可恢复、可验证的状态。下面给出 SSE 生命周期、看门狗、控制状态机、兼容性降级矩阵与回归测试清单，作为 v0.5 的验收依据。</p>
+    </div>
+    <div class="hd-r"><div class="meta-row"><span class="mchip hot">P0 · 本轮先修</span><span class="mchip">设计稿 · 待审核</span></div></div>
+  </header>
+
+  <section>
+    <div class="sec-h"><span class="idx">01</span><h2>SSE 生命周期与指数退避</h2><div class="sec-note">当前 1s 固定重连会风暴；目标：退避 + 抖动 + 上限 + 手动重连</div></div>
+    <div class="grid2" style="align-items:stretch">
+      <div class="curve">
+        <svg viewBox="0 0 520 220" role="img" aria-label="SSE 重连退避曲线">
+          <g stroke="#e2e8f0" stroke-width="1"><line x1="48" y1="180" x2="500" y2="180"/><line x1="48" y1="130" x2="500" y2="130"/><line x1="48" y1="80" x2="500" y2="80"/><line x1="48" y1="30" x2="500" y2="30"/></g>
+          <g font-family="Cascadia Mono, Consolas, monospace" font-size="10" fill="#64748b"><text x="8" y="184">0s</text><text x="8" y="134">2s</text><text x="8" y="84">8s</text><text x="8" y="34">30s</text></g>
+          <path d="M48 180 L100 180 L100 165 L140 165 L140 142 L180 142 L180 112 L220 112 L220 76 L260 76 L260 48 L300 48 L300 36 L340 36 L340 30 L380 30 L380 28 L420 28 L420 28 L500 28" fill="none" stroke="#2563eb" stroke-width="2.4" stroke-linejoin="round"/>
+          <g fill="#2563eb"><circle cx="100" cy="165" r="3.6"/><circle cx="140" cy="142" r="3.6"/><circle cx="180" cy="112" r="3.6"/><circle cx="220" cy="76" r="3.6"/><circle cx="260" cy="48" r="3.6"/><circle cx="300" cy="36" r="3.6"/><circle cx="340" cy="30" r="3.6"/></g>
+          <g font-family="Cascadia Mono, Consolas, monospace" font-size="9.5" fill="#1d4ed8"><text x="86" y="202">1s</text><text x="126" y="202">2s</text><text x="166" y="202">4s</text><text x="206" y="202">8s</text><text x="246" y="202">16s</text><text x="286" y="202">30s</text><text x="336" y="202">30s…</text></g>
+          <text x="48" y="18" font-family="Segoe UI, sans-serif" font-size="11" fill="#334155" font-weight="600">重连延迟（基准 1s，×2，上限 30s，±20% 抖动）</text>
+        </svg>
+        <div style="display:flex;gap:14px;margin-top:4px;font-size:11.5px;color:#64748b;flex-wrap:wrap"><span><b style="color:#15803d">●</b> 成功连接 → 重置退避与失败计数</span><span><b style="color:#d97706">●</b> 连续失败 ≥ 3 次 → 显示“已离线，正在重连”</span><span><b style="color:#1d4ed8">●</b> 提供“立即重连”按钮</span></div>
+      </div>
+      <div class="card"><h3>连接生命周期</h3>
+        <ul class="kv" style="margin-top:4px">
+          <li><b>建立</b>：每次连接带递增 attempt 标记；关闭旧 EventSource 再建新的，杜绝重复连接</li>
+          <li><b>健康判定</b>：宿主每 10s 心跳（注释帧）；25s 无任何帧（含心跳）判定为半开连接，主动重连</li>
+          <li><b>错误处理</b>：onerror 不立即重连；关闭连接后按退避表定时重连；onopen 重置退避</li>
+          <li><b>stale 展示</b>：重连中保留最后画面但降饱和，标“数据可能滞后 N 秒”，禁用控制</li>
+          <li><b>切后台</b>：页面隐藏时暂停重连计时；恢复可见立即探测一次 /live</li>
+          <li><b>清理</b>：组件卸载/切换会话时关闭连接、清除所有定时器与监听</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="idx">02</span><h2>看门狗：谁在跑、谁卡住、谁该被停止</h2><div class="sec-note">前端 watchdog 只做展示与提示，不自动取消用户任务</div></div>
+    <table class="tbl">
+      <tr><th style="width:170px">异常</th><th style="width:230px">判定</th><th>界面行为</th><th style="width:150px">自动动作</th></tr>
+      <tr><td><b>无活动</b>（running 但长时间无新事件）</td><td>超过阈值（如 90s）无工具调用/文本/步骤更新，或沿用 v0.4 健康度停滞信号</td><td>健康度降为“疑似停滞”，提示“已 N 秒无新进展”，仍保留终止按钮</td><td class="good">不自动终止</td></tr>
+      <tr><td><b>状态卡死</b></td><td>POST 返回 ok 但 /live 在 15s 内未出现目标状态</td><td>按钮恢复可用并显示“宿主状态未确认，可重试”；结果条说明最后已知状态</td><td class="bad">不自动重放写操作</td></tr>
+      <tr><td><b>SSE 中断</b></td><td>25s 无帧或 EventSource error</td><td>保留 last-good + 离线标识 + 滞后秒数；控制按钮禁用</td><td class="good">按退避自动重连</td></tr>
+      <tr><td><b>控制进行中</b></td><td>pending / settling 状态</td><td>按钮禁用并显示“暂停中…”等；超时进入 timeout 提示</td><td class="good">15s 超时后释放按钮</td></tr>
+      <tr><td><b>长时间回合</b></td><td>turn 持续超过预期时长</td><td>ETA 显示“超出预计，仍在运行”，不切换为错误</td><td class="good">不干预</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="idx">03</span><h2>控制可靠性：幂等、串行、可收敛</h2><div class="sec-note">对应 v0.4 的六个 P0 稳定性缺陷</div></div>
+    <div class="grid2">
+      <div class="card"><h3>请求侧</h3>
+        <ul class="kv" style="margin-top:4px">
+          <li><b>幂等键</b>：<code>requestId</code> = hash(sessionId | anchorSeq | action)，同一锚点重复点击返回同一结果，不重复投递消息</li>
+          <li><b>防双击</b>：同步 ref 锁（非仅 React state），pending 期间所有控制按钮禁用</li>
+          <li><b>串行队列</b>：同一会话同一时刻只允许一个写动作在途；不同会话互不阻塞</li>
+          <li><b>超时</b>：POST 15–20s 超时进入 timeout 提示，不自动重放</li>
+          <li><b>入参校验</b>：sessionId 必须匹配已知会话，action 白名单，body ≤ 4KB，非法请求 400/404/409</li>
+        </ul>
+      </div>
+      <div class="card"><h3>宿主侧（报告式响应）</h3>
+        <ul class="kv" style="margin-top:4px">
+          <li><b>步骤清单</b>：pause = [取消回合, 暂停 goal, 中断子智能体]；每步独立结果与错误</li>
+          <li><b>部分成功</b>：任一步失败 → <code>ok:false</code> + <code>degraded[]</code> + <code>errors[]</code>；界面按降级样式展示，不写“已暂停”</li>
+          <li><b>冲突</b>：状态已变化（如已结束）返回 409 + 当前状态，由 /live 收敛</li>
+          <li><b>权限</b>：仅同源已认证操作者可 POST；跨站/无认证 403</li>
+          <li><b>无副作用探测</b>：/live 返回 <code>control.capabilities</code>（哪些服务可用、缺哪个），按钮据此启用/禁用</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="idx">04</span><h2>兼容性降级矩阵</h2><div class="sec-note">宿主版本 / 服务缺失 / 能力差异时，功能逐级降级而不是整体崩溃</div></div>
+    <table class="tbl">
+      <tr><th style="width:200px">场景</th><th style="width:230px">探测方式</th><th>降级行为</th><th style="width:150px">展示</th></tr>
+      <tr><td><b>旧宿主无 sessionController</b></td><td>getService('sessionController') 为空</td><td>只读展示，不显示控制按钮；/control 返回 501 风格说明</td><td>诊断块“控制不可用 · 只读”</td></tr>
+      <tr><td><b>旧宿主无 sessionGoal / subagentManager</b></td><td>逐服务探测</td><td>暂停仅取消回合；报告注明“未暂停 goal / 未中断子智能体”</td><td>部分完成 / 降级提示</td></tr>
+      <tr><td><b>旧宿主无 conversationContinuation 投影</b></td><td>投影为空或字段缺失</td><td>不判定 native-retry 资格，直接走“新开一轮续做”并告知</td><td>结果条写“新开一轮续做”</td></tr>
+      <tr><td><b>宿主版本升级（API 变化）</b></td><td>启动时探测服务与方法签名；插件声明兼容范围</td><td>控制能力按可用方法逐项启用；未知方法不调用</td><td>设置页显示“当前宿主版本支持的能力”</td></tr>
+      <tr><td><b>旧客户端缓存（新宿主+旧 bundle）</b></td><td>服务端新增字段保持向后兼容；客户端按字段存在性判断</td><td>旧客户端忽略新字段仍正常工作；新客户端在旧服务端隐藏控制</td><td>无破版</td></tr>
+      <tr><td><b>宿主原生自动续跑开启</b></td><td>探测 sessionAutoResume 与恢复卡</td><td>插件“继续”仅在存在待处理恢复卡时走 decide；不与原生自动流程抢跑</td><td>结果条标明“恢复自动续跑”</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <div class="sec-h"><span class="idx">05</span><h2>回归测试清单与验收门槛</h2><div class="sec-note">当前 67 个单测；v0.5 目标 ≥ 90 且覆盖真实进程重启</div></div>
+    <div class="chips">
+      <span class="chip b">诊断：全错误码目录 / 未知码兜底 / 旧 paused 适配</span>
+      <span class="chip b">控制：暂停保留队列 / 终止清空队列 / 队列非空 409 / 重复 requestId 幂等</span>
+      <span class="chip b">继续：native-retry / goal-resume / 新开一轮 / auto-resume decide / 回落原因</span>
+      <span class="chip b">并发：同会话双击只执行一次 / 跨会话互不阻塞</span>
+      <span class="chip b">降级：各服务缺失 / 部分成功报告 / 无权限 403</span>
+      <span class="chip b">重启：真实宿主进程重启后 /live 识别 HOST_RESTARTED 且继续可点</span>
+      <span class="chip b">SSE：心跳超时重连 / 退避上限 / 成功后重置 / 卸载清理</span>
+      <span class="chip b">客户端：stale 降饱和 / 控制禁用 / 结果条 via 文案 / reduced-motion</span>
+      <span class="chip b">主题：5×2 对比度 ≥ 4.5:1 / host 跟随 / 设置持久化 / 刷新不闪</span>
+      <span class="chip b">兼容：旧字段缺省 / 旧 bundle / 新字段忽略</span>
+    </div>
+    <div class="grid3" style="margin-top:12px">
+      <div class="card"><h3>功能门槛</h3><p>暂停、终止、继续在真实宿主中完成一次人工验收（点击 → 状态变化 → 刷新/重启后仍可继续）；任何一项点不到即不算完成。</p></div>
+      <div class="card"><h3>稳定门槛</h3><p>模拟断网、心跳超时、重复点击、宿主重启、部分服务失败五类故障，界面均给出可见状态且无重复投递/无卡死按钮。</p></div>
+      <div class="card"><h3>兼容门槛</h3><p>缺任一服务时其余功能可用；旧 bundle 不崩；主题在 10 种组合下正文对比度达 WCAG AA。</p></div>
+    </div>
+  </section>
+
+  <footer><span><b>S8 审核点</b>　SSE 退避参数与看门狗阈值；控制幂等/降级矩阵；回归测试与验收门槛</span><span>v0.5-upgrade-design · S8</span></footer>
+</div>
+</div>
+
+<script>
+(function(){
+  var ids = ['s1','s2','s3','s4','s5','s6','s7','s8'];
+  function show(id){
+    if (ids.indexOf(id) < 0) id = 's1';
+    var sheets = document.querySelectorAll('.sheet');
+    for (var i = 0; i < sheets.length; i++) sheets[i].classList.toggle('on', sheets[i].id === id);
+    document.documentElement.setAttribute('data-sheet', id);
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener('hashchange', function(){ show((location.hash || '').replace('#','')); });
+  show((location.hash || '').replace('#',''));
+})();
+</script>
+</body>
+</html>
+

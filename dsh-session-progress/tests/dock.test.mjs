@@ -492,6 +492,84 @@ test('旧版服务端未带 line/etaText 时：有 todo 按待办生成计划线
   }
 })
 
+test('继续之后旧提示条即时退场：在轮末提示条点「重试并继续」成功，该轮提示条立刻隐藏，不等下次刷新', async () => {
+  const failed = {
+    state: 'failed', stateLabel: '本轮失败', turnNo: 7, endKind: 'error', endError: '429 Too Many Requests',
+    diagnosis: { kind: 'error', code: 'RATE_LIMIT', title: '模型服务限流', cause: '模型服务返回限流', conclusion: '稍等后点重试', verdict: '可重试', retryable: true, actions: ['retry'] }
+  }
+  const calls = []
+  const fetchImpl = (url, o = {}) => {
+    const method = o.method || 'GET'
+    calls.push({ url, method })
+    if (method === 'GET' && url.includes('/plugins/dsh-session-progress/turn')) {
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, found: true, summary: failed, control: { available: true, canControl: true, canPause: false, canTerminate: false, canContinue: true, pendingHuman: 0 } }) })
+    }
+    if (method === 'POST' && url.includes('/plugins/dsh-session-progress/control')) {
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, action: 'continue', state: 'running', via: 'native-retry', report: {} }) })
+    }
+    return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({ ok: false }) })
+  }
+  const { registrations, kit } = loadPlugin(fetchImpl)
+  const rt = mount(kit, registrations['conversation.chat.turnTail'].comp, { sessionId: 'sid-sync', turn: { turn: 7 } })
+  await flush()
+  try {
+    assert.ok(rt.tree, '继续前：失败轮提示条应显示')
+    assert.equal(rt.tree.props['data-state'], 'failed')
+    const btn = find(rt.tree, (n) => n.props && n.props['data-control'] === 'continue')
+    assert.ok(btn, '失败轮应显示重试并继续按钮')
+    btn.props.onClick()
+    await flush(10)
+    assert.equal(calls.filter((c) => c.method === 'POST').length, 1)
+    assert.equal(rt.tree, null, '继续成功后旧失败提示条必须立即消失，不能滞留成过期状态')
+    assert.ok(calls.filter((c) => c.method === 'GET' && c.url.includes('/turn')).length >= 2, '仍会重新拉取一次该轮小结')
+  } finally {
+    rt.unmount()
+  }
+})
+
+test('轮末提示条跟随会话实况：外部继续 / 新一轮开始后旧轮错误提示条自动隐藏，进度条与提示条状态不再打架', async () => {
+  let live = {
+    state: 'failed', stateLabel: '本轮失败', percent: 60, turnNo: 9, endKind: 'error', endError: '429 Too Many Requests',
+    diagnosis: { kind: 'error', code: 'RATE_LIMIT', title: '模型服务限流', cause: '模型服务返回限流', conclusion: '稍等后点重试', verdict: '可重试', retryable: true, actions: ['retry'] }
+  }
+  const summary9 = {
+    state: 'failed', stateLabel: '本轮失败', turnNo: 9, endKind: 'error', endError: '429 Too Many Requests',
+    diagnosis: { kind: 'error', code: 'RATE_LIMIT', title: '模型服务限流', cause: '模型服务返回限流', conclusion: '稍等后点重试', verdict: '可重试', retryable: true, actions: ['retry'] }
+  }
+  const fetchImpl = (url, o = {}) => {
+    const method = o.method || 'GET'
+    if (method === 'GET' && url.includes('/plugins/dsh-session-progress/live')) {
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, sessionId: 'sid-bus', title: '联动会话', live: JSON.parse(JSON.stringify(live)), control: { available: true, canControl: true, canPause: live.state === 'running', canTerminate: live.state === 'running', canContinue: live.state !== 'running', pendingHuman: 0 } }) })
+    }
+    if (method === 'GET' && url.includes('/plugins/dsh-session-progress/turn')) {
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, found: true, summary: summary9, control: { available: true, canControl: true, canPause: false, canTerminate: false, canContinue: false, pendingHuman: 0 } }) })
+    }
+    return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({ ok: false }) })
+  }
+  const { registrations, intervals, kit } = loadPlugin(fetchImpl)
+  const dockRt = mount(kit, registrations['conversation.input.dock'].comp, { sessionId: 'sid-bus' })
+  const tailRt = mount(kit, registrations['conversation.chat.turnTail'].comp, { sessionId: 'sid-bus', turn: { turn: 9 } })
+  await flush()
+  try {
+    assert.equal(dockRt.tree.props['data-state'], 'failed')
+    assert.ok(tailRt.tree, '实况停在第 9 轮失败时，提示条应显示')
+    // 模拟「在别处点继续 / 原生控件继续」：会话实况推进到第 10 轮运行中；dock 下一次轮询拿到新快照后广播。
+    live = {
+      state: 'running', stateLabel: '进行中', percent: 8, turnNo: 10, phaseLabel: '需求分析中',
+      control: { available: true, canControl: true, canPause: true, canTerminate: true, canContinue: false, pendingHuman: 0 }
+    }
+    const poll = intervals.find((t) => !t.cleared && t.ms === 2000)
+    assert.ok(poll, '进度条应有 /live 轮询定时器')
+    poll.fn()
+    await flush(30)
+    assert.equal(dockRt.tree.props['data-state'], 'running', '进度条已切到第 10 轮运行中')
+    assert.equal(tailRt.tree, null, '旧的第 9 轮失败提示条应随会话推进自动退场，不能还停在上面的旧状态')
+  } finally {
+    dockRt.unmount()
+    tailRt.unmount()
+  }
+})
+
 test('空白会话（实况 empty）自动隐藏进度条、不占位；会话真正开始活动后才渲染', async () => {
   const emptyLive = {
     state: 'empty', stateLabel: '暂无活动', percent: 0, turnNo: 0, userMessages: 0, assistantMessages: 0,
