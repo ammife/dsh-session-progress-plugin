@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>DSH 会话进度插件 · v0.7 动效重做设计板</title>
+<style>
+  :root{--bg:#05080d;--ink:#e8eef7;--dim:#94a3b8;--faint:#64748b;--line:rgba(148,163,184,.16);--card:rgba(13,20,31,.78)}
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:#02040a}
+  body{font-family:"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;width:1440px}
+  .sheet{width:1440px;padding:58px 64px 56px;position:relative;overflow:hidden;background:radial-gradient(1200px 520px at 88% -10%,rgba(56,189,248,.10),transparent 60%),radial-gradient(900px 500px at -8% 110%,rgba(139,92,246,.10),transparent 60%),var(--bg);border-bottom:1px solid #0b1220}
+  .sheet.aurora{--ac:#7dd3fc;--ac2:#c4b5fd;background:radial-gradient(980px 520px at 84% -8%,rgba(125,211,252,.16),transparent 62%),radial-gradient(820px 520px at 4% 108%,rgba(167,139,250,.13),transparent 60%),var(--bg)}
+  .sheet.matrix{--ac:#86efac;--ac2:#67e8f9;background:radial-gradient(900px 500px at 86% -6%,rgba(74,222,128,.11),transparent 62%),radial-gradient(820px 520px at 0% 108%,rgba(103,232,249,.08),transparent 60%),var(--bg)}
+  .sheet.chrome{--ac:#e2e8f0;--ac2:#5eead4;background:radial-gradient(1000px 520px at 86% -8%,rgba(226,232,240,.10),transparent 62%),radial-gradient(880px 520px at 2% 108%,rgba(94,234,212,.10),transparent 60%),var(--bg)}
+  .sheet.compare{--ac:#fbbf24;--ac2:#fb7185;background:radial-gradient(960px 520px at 86% -8%,rgba(251,191,36,.10),transparent 62%),radial-gradient(860px 520px at 2% 108%,rgba(251,113,133,.08),transparent 60%),var(--bg)}
+  .topbar{display:flex;justify-content:space-between;align-items:center;font:600 12px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:2.4px;color:var(--faint);text-transform:uppercase;margin-bottom:46px}
+  .topbar b{color:var(--ink);font-weight:700;letter-spacing:2.8px}
+  .topbar .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ac);box-shadow:0 0 12px var(--ac);margin-right:10px;vertical-align:1px}
+  .kicker{font:700 13px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:3.2px;color:var(--ac);margin-bottom:20px;display:flex;align-items:center;gap:12px}
+  .kicker::before{content:"";width:26px;height:2px;background:linear-gradient(90deg,var(--ac),transparent)}
+  h1{font-size:62px;line-height:1.14;letter-spacing:-1px;margin:0 0 22px;font-weight:800}
+  h1 .grad{background:linear-gradient(100deg,var(--ac),var(--ac2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .lead{font-size:19px;line-height:1.9;color:#b6c2d4;max-width:1120px;margin:0 0 34px}
+  .lead b{color:var(--ink);font-weight:600}
+  .chips{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 30px}
+  .chip{font:600 12.5px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:.6px;padding:9px 13px;border-radius:999px;border:1px solid color-mix(in srgb,var(--ac) 36%,transparent);color:color-mix(in srgb,var(--ac) 78%,white);background:color-mix(in srgb,var(--ac) 8%,transparent)}
+  .hero{display:block;width:100%;border-radius:20px;border:1px solid rgba(148,163,184,.2);box-shadow:0 30px 80px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.03) inset}
+  .cap{display:flex;justify-content:space-between;gap:20px;font:500 12.5px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--faint);margin-top:12px}
+  .cap b{color:#cbd5e1;font-weight:600}
+  .research{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;margin:8px 0 34px}
+  .rc{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px 24px;position:relative;overflow:hidden}
+  .rc::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:linear-gradient(180deg,var(--ac),var(--ac2));opacity:.85}
+  .rc h3{margin:0 0 4px;font-size:19px;letter-spacing:.2px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .rc h3 em{font:600 11px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:1.4px;color:var(--ac);font-style:normal;border:1px solid color-mix(in srgb,var(--ac) 40%,transparent);padding:5px 8px;border-radius:6px}
+  .rc .from{font-size:14.5px;line-height:1.75;color:#aab7c9;margin:10px 0 12px}
+  .rc .to{font-size:14.5px;line-height:1.75;color:#e2e8f0;border-top:1px dashed rgba(148,163,184,.2);padding-top:12px}
+  .rc .to b{color:var(--ac);font-weight:700;letter-spacing:1px;margin-right:6px}
+  .quote{font:500 13px/1.6 "Cascadia Mono",Consolas,monospace;color:var(--faint);margin-top:8px}
+  .index{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:8px}
+  .ix{background:linear-gradient(180deg,rgba(15,23,35,.9),rgba(8,13,21,.9));border:1px solid var(--line);border-radius:20px;padding:14px 14px 18px;position:relative;overflow:hidden}
+  .ix img{display:block;width:100%;border-radius:12px;border:1px solid rgba(148,163,184,.18)}
+  .ix.a{--x:#7dd3fc}.ix.b{--x:#86efac}.ix.c{--x:#5eead4}
+  .ix .t{display:flex;align-items:baseline;gap:10px;margin:14px 4px 6px}
+  .ix .t b{font:800 13px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:2px;color:var(--x)}
+  .ix .t span{font-size:20px;font-weight:700;letter-spacing:.4px}
+  .ix p{margin:0 4px;font-size:14px;line-height:1.7;color:#a8b4c6}
+  .note{margin-top:26px;font:500 12.5px/1.7 "Cascadia Mono",Consolas,monospace;color:#7c8aa0;display:flex;justify-content:space-between;gap:22px;border-top:1px solid var(--line);padding-top:16px}
+  .two{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);gap:28px;align-items:start;margin-top:34px}
+  .panel{background:linear-gradient(180deg,rgba(15,23,35,.86),rgba(8,13,21,.86));border:1px solid var(--line);border-radius:20px;padding:22px 24px}
+  .panel h4{margin:0 0 14px;font:700 12.5px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:2.4px;color:var(--ac);text-transform:uppercase;display:flex;align-items:center;gap:9px}
+  .panel h4::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ac);box-shadow:0 0 10px var(--ac)}
+  .gifwrap{background:#03060c;border-radius:14px;border:1px solid rgba(148,163,184,.18);overflow:hidden;line-height:0}
+  .gifwrap img{display:block;width:100%}
+  .gifnote{font:500 12px/1.6 "Cascadia Mono",Consolas,monospace;color:var(--faint);margin-top:12px}
+  ul.why{margin:0;padding:0;list-style:none}
+  ul.why li{position:relative;padding:0 0 14px 22px;font-size:15px;line-height:1.78;color:#c3cedd;border-bottom:1px dashed rgba(148,163,184,.13);margin-bottom:13px}
+  ul.why li:last-child{border-bottom:0;margin-bottom:0;padding-bottom:0}
+  ul.why li::before{content:"";position:absolute;left:2px;top:9px;width:7px;height:7px;border-radius:2px;background:linear-gradient(135deg,var(--ac),var(--ac2));transform:rotate(45deg);box-shadow:0 0 10px color-mix(in srgb,var(--ac) 60%,transparent)}
+  ul.why li b{color:#fff;font-weight:600}
+  code.k{font:600 13px/1 "Cascadia Mono",Consolas,monospace;color:var(--ac);background:rgba(125,211,252,.08);padding:2px 6px;border-radius:5px}
+  .trio{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:20px}
+  .trio figure{margin:0;background:linear-gradient(180deg,rgba(15,23,35,.8),rgba(8,13,21,.8));border:1px solid var(--line);border-radius:16px;padding:10px 10px 16px}
+  .trio img{display:block;width:100%;border-radius:10px;border:1px solid rgba(148,163,184,.14)}
+  .trio figcaption{padding:12px 6px 0}
+  .trio .st{font:700 12px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:2px;color:var(--ac);margin-bottom:7px}
+  .trio .tt{font-size:16px;font-weight:650;margin-bottom:5px;color:#f1f5f9}
+  .trio .ds{font-size:13.5px;line-height:1.7;color:#94a3b8}
+  .strip{margin-top:26px}
+  .strip .lbl{display:flex;justify-content:space-between;align-items:baseline;font:600 12px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:2px;color:var(--faint);margin-bottom:12px}
+  .strip .track{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+  .strip .fr{position:relative}
+  .strip .fr img{display:block;width:100%;border-radius:10px;border:1px solid rgba(148,163,184,.16)}
+  .strip .fr .ts{position:absolute;left:9px;top:9px;font:700 11px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:.8px;color:#0b1220;background:var(--ac);border-radius:5px;padding:4px 6px}
+  .strip .fr p{margin:8px 2px 0;font-size:13px;color:#9fb0c4;line-height:1.5}
+  .strip .fr p b{color:#e2e8f0;font-weight:600;margin-right:6px}
+  .foot{margin-top:34px;padding-top:18px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:24px;font:500 12.5px/1.7 "Cascadia Mono",Consolas,monospace;color:#728296}
+  .foot b{color:#a9b7c9;font-weight:600}
+  table{width:100%;border-collapse:collapse;margin-top:8px;font-size:15px}
+  th,td{text-align:left;padding:16px 18px;border-bottom:1px solid rgba(148,163,184,.14);vertical-align:top;line-height:1.68}
+  thead th{font:700 12.5px/1.3 "Cascadia Mono",Consolas,monospace;letter-spacing:1.6px;color:#93a3b8;border-bottom:1px solid rgba(148,163,184,.3);padding-top:4px}
+  thead th:first-child{width:190px}
+  thead th .bdg{display:block;font:800 17px/1.2 "Segoe UI","Microsoft YaHei",sans-serif;letter-spacing:.4px;margin-bottom:6px}
+  thead th.a .bdg{color:#7dd3fc}thead th.b .bdg{color:#86efac}thead th.c .bdg{color:#5eead4}
+  td:first-child{color:#9fb0c4;font-size:14px}
+  td.a{background:rgba(125,211,252,.035)}td.b{background:rgba(134,239,172,.03)}td.c{background:rgba(94,234,212,.03)}
+  .rec{margin-top:30px;background:linear-gradient(115deg,rgba(125,211,252,.13),rgba(167,139,250,.09) 46%,rgba(13,20,31,.7));border:1px solid rgba(125,211,252,.32);border-radius:22px;padding:30px 34px;display:grid;grid-template-columns:auto 1fr;gap:28px;align-items:center}
+  .rec .badge{width:122px;height:122px;border-radius:50%;border:1px solid rgba(125,211,252,.45);display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at 35% 30%,rgba(125,211,252,.28),rgba(8,13,21,.6) 70%);box-shadow:0 0 44px rgba(125,211,252,.18)}
+  .rec .badge b{font:800 46px/1 "Segoe UI",sans-serif;color:#e0f2fe}
+  .rec .badge span{font:700 10.5px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:2px;color:#7dd3fc;margin-top:7px}
+  .rec h3{margin:0 0 8px;font-size:27px;letter-spacing:.2px}
+  .rec h3 em{font-style:normal;color:#7dd3fc}
+  .rec p{margin:0;font-size:15.5px;line-height:1.8;color:#b9c7d8}
+  .checks{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:26px}
+  .ck{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+  .ck .h{display:flex;align-items:center;gap:9px;font:700 13px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:1.2px;color:var(--ac);margin-bottom:10px}
+  .ck .h i{width:16px;height:16px;border-radius:50%;border:1px solid var(--ac);display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-size:10px;color:var(--ac)}
+  .ck p{margin:0;font-size:14px;line-height:1.75;color:#a9b7c8}
+  .ck p b{color:#e2e8f0;font-weight:600}
+  .steps{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:26px}
+  .step{border:1px solid var(--line);border-radius:16px;padding:18px 18px 16px;background:linear-gradient(180deg,rgba(15,23,35,.8),rgba(8,13,21,.7));position:relative}
+  .step .n{font:800 12px/1 "Cascadia Mono",Consolas,monospace;color:#0b1220;background:var(--ac);display:inline-block;padding:4px 7px;border-radius:5px;letter-spacing:1px;margin-bottom:12px}
+  .step h5{margin:0 0 6px;font-size:15.5px;font-weight:650;color:#f1f5f9}
+  .step p{margin:0;font-size:13.5px;line-height:1.7;color:#93a4b8}
+  a{color:inherit;text-decoration:none;border-bottom:1px dotted rgba(148,163,184,.5)}
+</style>
+</head>
+<body>
+
+<!-- ===================== SHEET 0 · 调研 → 转译 ===================== -->
+<section class="sheet" id="sheet-research" style="--ac:#67e8f9;--ac2:#a78bfa">
+  <div class="topbar"><span><i class="dot"></i><b>DSH · SESSION PROGRESS</b> &nbsp;/&nbsp; MOTION LAB v0.7</span><span>DESIGN REVIEW &nbsp;·&nbsp; 2026-12-27 &nbsp;·&nbsp; 01 / 05</span></div>
+  <div class="kicker">WHY REDO &nbsp;/&nbsp; 调研 · 转译 · 再设计</div>
+  <h1>先看开源怎么做，<br>再把进度条做成<span class="grad">会呼吸的界面</span></h1>
+  <p class="lead">上一版被评「太普通」——只换了仪表造型，没有换<b>渲染语言</b>。这次先读了五个前沿开源项目的做法，拆成六条可转译的技法，每一条都落到一个可演示的方向里：不贴装饰、不引运行时依赖，只把技法用原生 API 重写在真实状态上。<b>所有插图均为实际页面帧截图，不是示意稿。</b></p>
+
+  <div class="research">
+    <div class="rc" style="--ac:#7dd3fc;--ac2:#c4b5fd">
+      <h3><em>01 · UI FX</em> Aceternity UI</h3>
+      <div class="from">200+ copy-paste 组件，以 Motion + Tailwind 手工编排微交互。今日首页可见：<b>Liquid Glass</b>（折射 / 色散 / 磨砂降级）、<b>Moving Border / Hover Border Gradient</b>、<b>Sparkles / Meteors / Spotlight</b>、<b>Canvas 图像生成扫描</b>、<b>Text Flipping Board</b>、<b>Magnetic Button</b>、<b>Gooey Input</b>。</div>
+      <div class="to"><b>转译 →</b> A：<code class="k">@property&nbsp;--ang</code> 驱动 conic-gradient 旋转描边 + backdrop blur 玻璃；C：SVG gooey 液态融合（同 Gooey Input 思路）；A/C：完成瞬间的粒子爆散。</div>
+      <div class="quote">ui.aceternity.com/components</div>
+    </div>
+    <div class="rc" style="--ac:#c4b5fd;--ac2:#f0abfc">
+      <h3><em>02 · RENDER</em> Paper Shaders</h3>
+      <div class="from">4.3k★，Apache-2.0。<b>零依赖 HTML canvas shader</b>，可设计于 Paper 并直接导出轻量代码；MeshGradient / DotOrbit 这类多色场可做背景或遮罩，强调「极轻量、高质量、广浏览器/设备支持」。</div>
+      <div class="to"><b>转译 →</b> A：用 <code class="k">Canvas2D + globalCompositeOperation='lighter'</code> 叠加多色光团，<code class="k">filter:blur(30px)</code> + 暗角 + 噪点 grain，手写约 30 行，<b>不引 WebGL</b>、零依赖，避免多一个上下文开销。</div>
+      <div class="quote">github.com/paper-design/shaders</div>
+    </div>
+    <div class="rc" style="--ac:#fbbf24;--ac2:#fb7185">
+      <h3><em>03 · INTERACTION</em> Rauno · Invisible Details</h3>
+      <div class="from">拆解「为什么手感好」：<b>可中断性</b>、<b>动量与空间连续性</b>、<b>频率与新鲜感</b>——高频操作不该加花哨动画；macOS 菜单选中只闪一次 accent 作确认；手势必须有即时响应。</div>
+      <div class="to"><b>转译 →</b> 三方向共用一条状态机时间线：暂停 / 继续 / 终止即时响应；按钮按下给一次短 flash；错误用就地诊断行，不弹模态打断；<code class="k">prefers-reduced-motion</code> 直接冻结到代表帧。</div>
+      <div class="quote">rauno.me/craft/interaction-design</div>
+    </div>
+    <div class="rc" style="--ac:#86efac;--ac2:#67e8f9">
+      <h3><em>04 · MOTION</em> Motion（motion.dev）</h3>
+      <div class="from">滚动动画里唯一在支持时用原生 <b>ScrollTimeline</b> 跑硬件加速的库；scroll-triggered 用池化 <b>IntersectionObserver</b>；<code class="k">useScroll / useSpring / useTransform</code> 组合物理弹簧；Motion UI 自带 AnimateNumber / ScrambleText / Ticker 等现成动效件。</div>
+      <div class="to"><b>转译 →</b> 不自带库体：以 <code class="k">requestAnimationFrame</code> + 手写 <code class="k">springAt(ms, stiffness, damping, mass)</code> 算进度回弹、诊断面板展开、暂停胶囊缩放；面板进入视口的揭示留给后续 IntersectionObserver 渐进增强。</div>
+      <div class="quote">motion.dev/docs/react-scroll-animations</div>
+    </div>
+    <div class="rc" style="--ac:#5eead4;--ac2:#67e8f9">
+      <h3><em>05 · TRANSITION</em> View Transitions API</h3>
+      <div class="from"><code class="k">document.startViewTransition()</code> 同文档过渡：<code class="k">view-transition-name</code> 为每个参与元素拍独立快照并分别做动画，<code class="k">::view-transition-old/new</code> 自由定制进出；目标是降低认知负荷与感知等待。</div>
+      <div class="to"><b>转译 →</b> 「出错 → 重试并继续」时诊断条与按钮组保持<b>同一空间位置</b>、只做高度 / 透明度收敛（spring 展开、点击后 180ms 收回），不闪跳、不整块重绘；原生 API 作为支持的浏览器上的渐进增强。</div>
+      <div class="quote">developer.mozilla.org/en-US/docs/Web/API/View_Transition_API</div>
+    </div>
+    <div class="rc" style="--ac:#f0abfc;--ac2:#a78bfa">
+      <h3><em>06 · DATA GLYPH</em> Aceternity · Canvas 数据可视化件</h3>
+      <div class="from"><b>Text Flipping Board</b>（字符翻牌）、<b>Image Generation Loader</b>（canvas 像素网格扫描 + 文本遮罩 + 进度浮层）、<b>Speed Counter / Multi Step Loader</b>：把「数值 / 进度」当成一种有材质感的图形语言来画，而不是只用一条 HTML 进度条。</div>
+      <div class="to"><b>转译 →</b> B：canvas 7×5 LED 点阵字模（自写 <code class="k">FONT</code> 位图）+ 72 颗 LED 的扫光进度 + 点阵波纹场 + 终端诊断行打字机；每个数字/灯点都是逐帧重绘，带「老式仪表盘」的仪式感。</div>
+      <div class="quote">ui.aceternity.com/components</div>
+    </div>
+  </div>
+
+  <div class="kicker" style="margin-top:8px">THREE DIRECTIONS &nbsp;/&nbsp; 三方向速览</div>
+  <div class="index">
+    <div class="ix a"><img src="v0.7-frames/hero-aurora.png" alt="A 极光流运行帧"><div class="t"><b>A</b><span>极光流 · AURORA FLUX</span></div><p>流动的极光背景 + 玻璃流光边框 + 带拖尾火花的液面进度条。安静、昂贵、有呼吸感。</p></div>
+    <div class="ix b"><img src="v0.7-frames/hero-matrix.png" alt="B 点阵星云运行帧"><div class="t"><b>B</b><span>点阵星云 · DOT MATRIX NEBULA</span></div><p>LED 点阵数字、72 颗灯珠进度、点阵波纹与终端诊断行。极客、锐利、信息密度高。</p></div>
+    <div class="ix c"><img src="v0.7-frames/hero-chrome.png" alt="C 液态金属运行帧"><div class="t"><b>C</b><span>液态金属 · LIQUID CHROME</span></div><p>SVG gooey 滤镜子柱 + 金属渐变百分数 + 玻璃胶囊。最重工、最有材质，也最耗渲染。</p></div>
+  </div>
+
+  <div class="note"><span>抓取日期 2026-12-27。另：number-flow / canvas-confetti 的正文抓取超时，因此未作为引用来源，也未声称借鉴。</span><span>REF → TRANSLATION · 每一方向都标注了它借的那一条</span></div>
+</section>
+
+<!-- ===================== SHEET A · 极光流 ===================== -->
+<section class="sheet aurora" id="sheet-aurora">
+  <div class="topbar"><span><i class="dot"></i><b>DIRECTION A</b> &nbsp;/&nbsp; AURORA FLUX</span><span>MOTION LAB v0.7 &nbsp;·&nbsp; 02 / 05</span></div>
+  <div class="kicker">A · 极光流 &nbsp;/&nbsp; THE QUIET, EXPENSIVE ONE</div>
+  <h1>把进度条，做成<span class="grad">一片正在流动的极光</span></h1>
+  <p class="lead">进度不是“填充一个槽”，而是一束光在暗场里慢慢推亮。它借了 <b>Paper Shaders</b> 的多色场叠加，和 <b>Aceternity</b> 的旋转流光边框 / 完成粒子；但全部落在两件事上：<b>进度清晰可读</b>、<b>状态一眼可辨</b>。</p>
+  <div class="chips"><span class="chip">CANVAS2D · ADDITIVE</span><span class="chip">@property --ang · CONIC-GRADIENT BORDER</span><span class="chip">BACKDROP-FILTER GLASS</span><span class="chip">SPRING STATE MORPH</span><span class="chip">ZERO DEPENDENCY</span></div>
+
+  <img class="hero" src="v0.7-frames/hero-aurora.png" alt="A 极光流 · 运行态">
+  <div class="cap"><span><b>RUNNING · t = 0.95s</b> &nbsp;中央光梭沿 6 阶段轨道推进；轨道下方是弹簧驱动的三段节点。</span><span>FRAME 1360 × 520 @1.5x · 实际渲染</span></div>
+
+  <div class="two">
+    <div class="panel">
+      <h4>LIVE PREVIEW · 真实帧合成动效（12.5fps · 6s 循环）</h4>
+      <div class="gifwrap"><img src="v0.7-motion-aurora.gif" alt="A 极光流动效预览"></div>
+      <div class="gifnote">时间线：0.0s 运行 → 1.2s 点「暂停」→ 2.0s 点「继续」→ 2.7s 第三方 429 出错 → 3.7s 点「重试并继续」→ 4.7s 完成 → 5.8s 回到待运行。暂停并非灰掉：极光降速、霜层覆面、光梭回缩停住。</div>
+    </div>
+    <div class="panel">
+      <h4>WHY IT NO LONGER FEELS PLAIN</h4>
+      <ul class="why">
+        <li><b>背景是“活的”</b>：四个大光团以不同相位漂浮，<code class="k">globalCompositeOperation='lighter'</code> 叠色，再整体 blur + 噪声 grain + 暗角；静止截图也自带空间纵深。</li>
+        <li><b>边框会走光</b>：港铁胶囊外圈是 <code class="k">conic-gradient(from var(--ang), …)</code>，靠 <code class="k">@property --ang</code> 逐帧旋转，只有 1px 宽的流光沿圆角行走——正是 Aceternity Moving Border 的原生 CSS 版。</li>
+        <li><b>进度有“头”和“尾”</b>：头部一颗发光光梭 + 身体渐变 + 回拖的 10 点火花；暂停时火花速度降到 1.5%，回继续时带超调回弹。</li>
+        <li><b>状态各有一套色彩叙事</b>：运行是青→紫极光；暂停结霜、降饱和；出错时整条轨道折成冷红碎光并展开诊断胶囊；完成时粒子从中心爆散、百分比阶梯跳到 100%。</li>
+        <li><b>文字永远是文字</b>：所有标签、诊断、按钮均为真实 DOM，画布只做氛围层；读屏与 OCR 均可读。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="trio">
+    <figure><img src="v0.7-frames/aurora-paused.png" alt="极光流 · 暂停"><figcaption><div class="st">PAUSED · 1.70s</div><div class="tt">霜冻暂停：告诉你在等谁</div><div class="ds">极光降速，浅霜层轻覆，胶囊浮出「已暂停 · 状态已冻结 · 点击继续或终止」。继续按钮变实心，终止留在右侧。</div></figcaption></figure>
+    <figure><img src="v0.7-frames/aurora-error.png" alt="极光流 · 出错"><figcaption><div class="st">ERROR · 3.30s</div><div class="tt">出错就地展开诊断</div><div class="ds">红色碎光代替进度头，下方玻璃诊断条弹开：<b>RATE_LIMIT / 原因：模型限流（HTTP 429）/ 结论：稍等后重试并继续，上下文已保留</b>。</div></figcaption></figure>
+    <figure><img src="v0.7-frames/aurora-done.png" alt="极光流 · 完成"><figcaption><div class="st">DELIVERED · 5.15s</div><div class="tt">完成：粒子爆散 + 达成确认</div><div class="ds">进度到 100%，极光转为完成态青绿，中心扩散三层光环与 44 粒火花；阶段节点全部打勾，用时定格 3:12。</div></figcaption></figure>
+  </div>
+
+  <div class="strip">
+    <div class="lbl"><span>MOTION STORYBOARD &nbsp;/&nbsp; 一帧不掺假 · 5 个关键帧</span><span>t = 0.95 / 1.70 / 3.30 / 4.25 / 5.15 s</span></div>
+    <div class="track">
+      <div class="fr"><img src="v0.7-frames/film-A-1.png" alt="A 帧1"><span class="ts">0.95s</span><p><b>运行</b>光梭前进，边框流光旋转</p></div>
+      <div class="fr"><img src="v0.7-frames/film-A-2.png" alt="A 帧2"><span class="ts">1.70s</span><p><b>暂停</b>降速结霜，胶囊出现</p></div>
+      <div class="fr"><img src="v0.7-frames/film-A-3.png" alt="A 帧3"><span class="ts">3.30s</span><p><b>出错</b>碎光 + 诊断条弹开</p></div>
+      <div class="fr"><img src="v0.7-frames/film-A-4.png" alt="A 帧4"><span class="ts">4.25s</span><p><b>重试中</b>诊断条收回，进度回弹</p></div>
+      <div class="fr"><img src="v0.7-frames/film-A-5.png" alt="A 帧5"><span class="ts">5.15s</span><p><b>完成</b>100%，粒子爆散</p></div>
+    </div>
+  </div>
+
+  <div class="foot"><span><b>落点</b> 替换 client.js 中 .pd-dock 的线性 track 与节点渲染；不改动 /live、/control 协议。</span><span><b>渲染预算</b> 2 层 Canvas2D + 1 层 CSS 动画 · 无 WebGL · 30–60fps 自适应</span></div>
+</section>
+
+<!-- ===================== SHEET B · 点阵星云 ===================== -->
+<section class="sheet matrix" id="sheet-matrix">
+  <div class="topbar"><span><i class="dot"></i><b>DIRECTION B</b> &nbsp;/&nbsp; DOT MATRIX NEBULA</span><span>MOTION LAB v0.7 &nbsp;·&nbsp; 03 / 05</span></div>
+  <div class="kicker">B · 点阵星云 &nbsp;/&nbsp; THE TACTILE INSTRUMENT</div>
+  <h1>把百分比，做成<span class="grad">老式仪表盘上的 LED 星空</span></h1>
+  <p class="lead">不是“复古皮肤”，而是把数据本身当作图形来画：百分比是 <b>Canvas 逐点打出来的 7×5 点阵字模</b>，进度是 <b>72 颗会呼吸的灯珠</b>，错误是一行<b>打字机逐字敲出的终端诊断</b>——像一台被擦亮的精密仪器。</p>
+  <div class="chips"><span class="chip">CANVAS LED BITMAP FONT 7×5</span><span class="chip">72-LED PROGRESS</span><span class="chip">RIPPLE FIELD</span><span class="chip">TYPEWRITER DIAGNOSIS</span><span class="chip">MONO / MAGNETIC BUTTONS</span></div>
+
+  <img class="hero" src="v0.7-frames/hero-matrix.png" alt="B 点阵星云 · 运行态">
+  <div class="cap"><span><b>RUNNING · t = 0.95s</b> &nbsp;点阵数字「50」+ 灯珠进度 72 颗 + 路径面包屑 SESSION://7F3A › TURN-063 › STAGE-03。</span><span>FRAME 1360 × 520 @1.5x · 实际渲染</span></div>
+
+  <div class="two">
+    <div class="panel">
+      <h4>LIVE PREVIEW · 真实帧合成动效（12.5fps · 6s 循环）</h4>
+      <div class="gifwrap"><img src="v0.7-motion-matrix.gif" alt="B 点阵星云动效预览"></div>
+      <div class="gifnote">灯点逐颗点亮并带波峰拖尾；暂停时整块屏幕切到虚线冻结条与 55% 降亮；出错时第三个面板转红、诊断行逐字敲出 RATE_LIMIT；重试后灯珠从断点重新流动。</div>
+    </div>
+    <div class="panel">
+      <h4>WHAT MAKES IT FEEL DIFFERENT</h4>
+      <ul class="why">
+        <li><b>数字是画的，不是排版的</b>：每位数字由 <code class="k">FONT</code> 位图（0–9、%、冒号）展开成 7×5 圆点矩阵，每个点按位置错峰点亮——「翻牌」与「像素扫描」的混合体。</li>
+        <li><b>进度条 = 72 颗 LED</b>：已过灯珠是满亮青绿并带光晕，波峰附近 2.5 格内追加白色高光点；未过的是压暗的 18% 透明度底座，整条像示波器。</li>
+        <li><b>环境是一张会起伏的点阵</b>：背景约 2720 个微点，按 <code class="k">sin(x·t + y·t)</code> 做涟漪起伏；出错时有扫描线横切与红闪。</li>
+        <li><b>诊断＝终端行</b>：<code class="k">RATE_LIMIT</code> 代码块 + 原因行 + 结论行以打字机逐字敲出，带闪烁光标；极客用户零学习成本。</li>
+        <li><b>磁吸按钮</b>：按钮带描边与按压闪光，[ 暂停 ] / [ 终止 ] / [ 重试并继续 ] 是真实可点 DOM，风格统一为等宽字体。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="trio">
+    <figure><img src="v0.7-frames/matrix-paused.png" alt="点阵星云 · 暂停"><figcaption><div class="st">PAUSED · 1.70s</div><div class="tt">整块屏幕熄到 55%，虚线冻结条</div><div class="ds">背景点阵停止起伏，LED 灯珠全部降亮，顶部出现斜纹虚线「▮▮ 已暂停 · 状态已冻结」。按钮切为 [ 继续 ] / [ 终止 ]。</div></figcaption></figure>
+    <figure><img src="v0.7-frames/matrix-error.png" alt="点阵星云 · 出错"><figcaption><div class="st">ERROR · 3.30s</div><div class="tt">终端打字机诊断行</div><div class="ds">面板标题转红，点阵数字变暗红；下方依次敲出 <b>RATE_LIMIT</b>、原因「模型服务限流（HTTP 429）」、结论与 [ 重试并继续 ]。</div></figcaption></figure>
+    <figure><img src="v0.7-frames/matrix-done.png" alt="点阵星云 · 完成"><figcaption><div class="st">DELIVERED · 5.15s</div><div class="tt">灯珠全亮 + 达成闪光</div><div class="ds">72 颗灯珠全绿，点阵数字跳到 100%，HEALTH 转 GOOD，整个面板有一次完成闪光脉冲，节点 6/6 全部打勾。</div></figcaption></figure>
+  </div>
+
+  <div class="strip">
+    <div class="lbl"><span>MOTION STORYBOARD &nbsp;/&nbsp; 一帧不掺假 · 5 个关键帧</span><span>t = 0.95 / 1.70 / 3.30 / 4.25 / 5.15 s</span></div>
+    <div class="track">
+      <div class="fr"><img src="v0.7-frames/film-B-1.png" alt="B 帧1"><span class="ts">0.95s</span><p><b>运行</b>灯珠流动，点阵数字 50</p></div>
+      <div class="fr"><img src="v0.7-frames/film-B-2.png" alt="B 帧2"><span class="ts">1.70s</span><p><b>暂停</b>降亮 + 虚线冻结条</p></div>
+      <div class="fr"><img src="v0.7-frames/film-B-3.png" alt="B 帧3"><span class="ts">3.30s</span><p><b>出错</b>转红 + 诊断行敲出</p></div>
+      <div class="fr"><img src="v0.7-frames/film-B-4.png" alt="B 帧4"><span class="ts">4.25s</span><p><b>重试中</b>灯珠从断点重新流动</p></div>
+      <div class="fr"><img src="v0.7-frames/film-B-5.png" alt="B 帧5"><span class="ts">5.15s</span><p><b>完成</b>全灯亮，100%</p></div>
+    </div>
+  </div>
+
+  <div class="foot"><span><b>落点</b> 同一 .pd-dock 挂载点内的另一种“终端仪表”皮肤；适合作为可切换主题，或只借用其中的诊断打字机。</span><span><b>渲染预算</b> 1 层 Canvas（LED + 数字）+ 1 层点阵背景 · 无 WebGL · 极低色彩位深，GIF 体积最小</span></div>
+</section>
+
+<!-- ===================== SHEET C · 液态金属 ===================== -->
+<section class="sheet chrome" id="sheet-chrome">
+  <div class="topbar"><span><i class="dot"></i><b>DIRECTION C</b> &nbsp;/&nbsp; LIQUID CHROME</span><span>MOTION LAB v0.7 &nbsp;·&nbsp; 04 / 05</span></div>
+  <div class="kicker">C · 液态金属 &nbsp;/&nbsp; THE HEAVY, TACTILE ONE</div>
+  <h1>让进度变成<span class="grad">一行会融合、会滴落的液态金属</span></h1>
+  <p class="lead">SVG 的 <b>feGaussianBlur + feColorMatrix + feBlend</b> 三级滤镜把槽里的液柱与三颗小液滴“粘”在一起：拉伸时融合、断开时分离，像水银在玻璃管里走。再借 <b>Aceternity Liquid Glass</b> 的玻璃囊与色散，把「贵」写在材质上。</p>
+  <div class="chips"><span class="chip">SVG GOOEY FILTER</span><span class="chip">CHROME GRADIENT TEXT</span><span class="chip">ELASTIC SPRING</span><span class="chip">GLASS CAPSULE</span><span class="chip">LIGHT SWEEP + BURST</span></div>
+
+  <img class="hero" src="v0.7-frames/hero-chrome.png" alt="C 液态金属 · 运行态">
+  <div class="cap"><span><b>RUNNING · t = 0.95s</b> &nbsp;液柱在玻璃槽内推进，三颗尺寸/相位不同的液滴被 gooey 滤镜拉成连续金属体；右侧金属渐变数字 50%。</span><span>FRAME 1360 × 520 @1.5x · 实际渲染</span></div>
+
+  <div class="two">
+    <div class="panel">
+      <h4>LIVE PREVIEW · 真实帧合成动效（12.5fps · 6s 循环）</h4>
+      <div class="gifwrap"><img src="v0.7-motion-chrome.gif" alt="C 液态金属动效预览"></div>
+      <div class="gifnote">进度推进时金属高光沿液面扫过；暂停时整块玻璃囊轻微下压、降至 65% 饱和、液滴缩回；完成时槽体亮白、三圈光环从中心扩散；出错时红光裂纹从中心刺出。</div>
+    </div>
+    <div class="panel">
+      <h4>WHY IT FEELS EXPENSIVE</h4>
+      <ul class="why">
+        <li><b>液态融合是物理的，不是画出来的</b>：<code class="k">&lt;filter id="cGoo"&gt;</code> = feGaussianBlur(7) → feColorMatrix(1 0 0 0 0 · … 24 -10) → feBlend；液柱和液滴各自独立运动，却会被粘成一条金属液。</li>
+        <li><b>数字有金属反射</b>：百分比用 <code class="k">linearGradient cGrad</code>（青→蓝→紫→浅金）填充并通过 <code class="k">background-clip:text</code> 切出来，再叠一条斜向扫光 sheen 缓慢滑过。</li>
+        <li><b>液滴按进度分速</b>：三颗液滴分别跟随头部 86% / 80% / 90% 的位置，尺寸 20/30/14px 错相漂浮；运行中振幅 ±3.2px，暂停按 pauseAmt 收成小珠。</li>
+        <li><b>玻璃囊与高光</b>：外框 backdrop blur + 内侧 1px 高光描边 + 顶部镜面线，状态切换用 <code class="k">cDock.style.transform = scale(1 - 0.015·pause)</code> 的弹性挤压。</li>
+        <li><b>完成/出错也有材质反应</b>：完成是白→青→紫三环 + 44 粒火花；出错是 12 条红光裂纹自中心射出并在 500ms 内衰减。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="trio">
+    <figure><img src="v0.7-frames/chrome-paused.png" alt="液态金属 · 暂停"><figcaption><div class="st">PAUSED · 1.70s</div><div class="tt">玻璃囊下压，液面静止</div><div class="ds">dock 轻压 1.5%、饱和度降到约 65%，液滴缩成小珠，中央浮出胶囊「❚❚ 已暂停 · 液面静止」。</div></figcaption></figure>
+    <figure><img src="v0.7-frames/chrome-error.png" alt="液态金属 · 出错"><figcaption><div class="st">ERROR · 3.30s</div><div class="tt">裂纹红光 + 玻璃诊断条</div><div class="ds">中心刺出 12 条射线并快速衰减，液柱染红；诊断条从槽下挤出：RATE_LIMIT 金属标签、原因「模型服务限流（HTTP 429）」、结论与 [ 重试并继续 ]。</div></figcaption></figure>
+    <figure><img src="v0.7-frames/chrome-done.png" alt="液态金属 · 完成"><figcaption><div class="st">DELIVERED · 5.15s</div><div class="tt">满槽亮白 + 三环扩散</div><div class="ds">液柱顶到 100%，金属数字显示 100%，环形光波与粒子从槽中央扩散，节点 6/6 打勾。</div></figcaption></figure>
+  </div>
+
+  <div class="strip">
+    <div class="lbl"><span>MOTION STORYBOARD &nbsp;/&nbsp; 一帧不掺假 · 5 个关键帧</span><span>t = 0.95 / 1.70 / 3.30 / 4.25 / 5.15 s</span></div>
+    <div class="track">
+      <div class="fr"><img src="v0.7-frames/film-C-1.png" alt="C 帧1"><span class="ts">0.95s</span><p><b>运行</b>液柱前推，高光扫过</p></div>
+      <div class="fr"><img src="v0.7-frames/film-C-2.png" alt="C 帧2"><span class="ts">1.70s</span><p><b>暂停</b>玻璃囊轻压，液滴收缩</p></div>
+      <div class="fr"><img src="v0.7-frames/film-C-3.png" alt="C 帧3"><span class="ts">3.30s</span><p><b>出错</b>裂纹红光 + 诊断条挤出</p></div>
+      <div class="fr"><img src="v0.7-frames/film-C-4.png" alt="C 帧4"><span class="ts">4.25s</span><p><b>重试中</b>液柱带着回弹继续推进</p></div>
+      <div class="fr"><img src="v0.7-frames/film-C-5.png" alt="C 帧5"><span class="ts">5.15s</span><p><b>完成</b>满槽亮白 + 光环扩散</p></div>
+    </div>
+  </div>
+
+  <div class="foot"><span><b>落点</b> 视觉最重工的一版；若采纳，需为低端设备做「去滤镜」降级（退化成静态渐变柱）。</span><span><b>渲染预算</b> SVG filter + 2 层 Canvas + backdrop-filter · 低端核显需实测帧率</span></div>
+</section>
+
+<!-- ===================== SHEET 5 · 横向对比与建议 ===================== -->
+<section class="sheet compare" id="sheet-compare">
+  <div class="topbar"><span><i class="dot"></i><b>DECISION</b> &nbsp;/&nbsp; COMPARE · RECOMMEND · ROLLOUT</span><span>MOTION LAB v0.7 &nbsp;·&nbsp; 05 / 05</span></div>
+  <div class="kicker">横向对比 &nbsp;/&nbsp; 三选一（也可选主方向后再融局部）</div>
+  <h1>哪一版不是「换皮」，<br>而是<span class="grad">换一种渲染语言</span></h1>
+  <p class="lead">三版都已做成可运行 HTML 并按同一状态机录出真实帧。差别不在配色，而在<b>用什么在动、动起来像什么、以及为它要付多少渲染成本</b>。</p>
+
+  <table>
+    <thead><tr><th>对比维度</th><th class="a"><span class="bdg">A · 极光流</span>AURORA FLUX</th><th class="b"><span class="bdg">B · 点阵星云</span>DOT MATRIX NEBULA</th><th class="c"><span class="bdg">C · 液态金属</span>LIQUID CHROME</th></tr></thead>
+    <tbody>
+      <tr><td>一句话气质</td><td class="a">安静、昂贵、有呼吸感，像暗场里的极光</td><td class="b">精密、锐利、带极客仪式感，像擦亮的仪表盘</td><td class="c">重工、有材质、像玻璃管里流动的水银</td></tr>
+      <tr><td>借自开源</td><td class="a">Paper Shaders 多色场叠加 + Aceternity Moving Border / 粒子爆散</td><td class="b">Aceternity 像素网格 / 翻牌 + 终端打字机 + 磁吸按钮</td><td class="c">Aceternity Liquid Glass / Gooey + SVG gooey 滤镜 + 金属渐变字</td></tr>
+      <tr><td>视觉记忆点</td><td class="a">★★★★★ 极光在背后一直流动，边框有光在走</td><td class="b">★★★★☆ 数字由 LED 逐点打出，灯珠像波浪</td><td class="c">★★★★★ 液柱与液滴会融合、会分离</td></tr>
+      <tr><td>诊断可读性</td><td class="a">★★★★★ 玻璃诊断条 + code 标签 + 结论一行讲清</td><td class="b">★★★★★ 终端行最像“工程结论”，扫一眼抓住 RATE_LIMIT</td><td class="c">★★★★☆ 玻璃条 + 金属标签，信息完整但装饰更抢眼</td></tr>
+      <tr><td>渲染成本（估）</td><td class="a">中：2 层 Canvas2D（含一次 blur 30px）+ CSS 合成</td><td class="b">低：点阵绘制极其便宜，位深低、帧间差异小</td><td class="c">较高：SVG filter 每帧重算 + backdrop blur + 2 层 Canvas</td></tr>
+      <tr><td>兼容风险</td><td class="a">低：Canvas2D / conic-gradient / backdrop-filter 均可降级</td><td class="b">最低：几乎仅 Canvas 圆点绘制，无滤镜依赖</td><td class="c">中：SVG gooey 在低端核显可能掉帧，必须准备去滤镜回退</td></tr>
+      <tr><td>与产品气质的匹配</td><td class="a">最百搭：专业工具场景里“贵而不闹”，白天/夜间都不违和</td><td class="b">偏个性：极客会爱，但长时间看等高亮小点可能视觉疲劳</td><td class="c">最出片：截图传播力强，但天天看可能喧宾夺主</td></tr>
+    </tbody>
+  </table>
+
+  <div class="rec">
+    <div class="badge"><b>A</b><span>RECOMMENDED</span></div>
+    <div>
+      <h3>主推 <em>A · 极光流</em>；把 B 的「终端诊断打字机」留作错误态的可选细节</h3>
+      <p>A 是三者里唯一同时拿到「一眼高级」与「低风险」的：它靠 <b>空间氛围 + 光的流动</b>制造记忆点，文字层完全独立、可读性最好；实现上只用原生 Canvas2D / CSS，没有第三方运行时，也有清晰的逐级降级路径。B 风格最强但偏极客，更适合作为可切换主题；C 材质最贵，但 SVG 滤镜是三者里唯一可能让低端机掉帧的方案——若你更偏爱工业质感，可以选 C，但我会先做降级再上线。</p>
+    </div>
+  </div>
+
+  <div class="checks">
+    <div class="ck"><div class="h"><i>1</i>减少动态偏好</div><p><b>prefers-reduced-motion: reduce</b> → 不启动 rAF，只渲染一张静态代表帧；状态变化仍通过文字与按钮反馈。</p></div>
+    <div class="ck"><div class="h"><i>2</i>滤镜缺失回退</div><p><b>backdrop-filter</b> 不支持 → 退回 0.9 不透明度实色；<b>Canvas filter</b> 不支持 → 关掉 blur，仅保留径向渐变光团（同 Aceternity Liquid Glass 的磨砂 fallback 思路）。</p></div>
+    <div class="ck"><div class="h"><i>3</i>省电与降帧</div><p>标签页隐藏（<b>document.hidden</b>）时暂停 rAF；空闲/暂停状态降到 30fps；DPR 封顶 2，避免 4K 屏过度绘制。</p></div>
+    <div class="ck"><div class="h"><i>4</i>零运行时依赖</div><p>不引入 Aceternity / Motion / Paper 作为包体；手写弹簧、位图字模与 canvas 光团，插件仍只有 client/shared/host 三块源码。</p></div>
+    <div class="ck"><div class="h"><i>5</i>语义与可访问性</div><p>所有状态、原因、结论、按钮都是真实 DOM 文本；canvas 全部 <b>aria-hidden</b>，进度条保留 <b>role="progressbar"</b> 与 aria-valuenow。</p></div>
+    <div class="ck"><div class="h"><i>6</i>不碰稳定性内核</div><p>动效只替换渲染层；现有 /live、/stream、/control 协议与暂停/终止/继续状态机保持原样，回归测试基线不变。</p></div>
+  </div>
+
+  <div class="steps">
+    <div class="step"><span class="n">NEXT 01</span><h5>你选定方向</h5><p>回复 A / B / C 或组合（如「A 主体 + B 的诊断行」）。也可以提出想再强化的点。</p></div>
+    <div class="step"><span class="n">NEXT 02</span><h5>落进真实 client.js</h5><p>把皮肤装到现有 conversation.input.dock 与 turnTail；DOM/状态语义不变，仅替换视觉层。</p></div>
+    <div class="step"><span class="n">NEXT 03</span><h5>降级与省电</h5><p>补齐 reduced-motion、滤镜回退、document.hidden 暂停、DPR/FPS 封顶，并逐条验证。</p></div>
+    <div class="step"><span class="n">NEXT 04</span><h5>真实 GUI 复验 + 提交</h5><p>在 1920×1080 / 2560×1440 / 1920×960 三档看遮挡与可读性；截图归档、更新文档后提交。</p></div>
+  </div>
+
+  <div class="foot"><span><b>本轮交付</b> 5 张设计板 PNG · 3 条真实帧合成 GIF（760×~291 · 12.5fps）· 可运行动效实验室 HTML</span><span><b>SOURCE</b> v0.7-motion-lab.html · 所有帧由 CDP 从实际页面抓取，非 AI 生成图</span></div>
+</section>
+
+</body>
+</html>
