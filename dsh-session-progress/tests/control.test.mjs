@@ -93,8 +93,15 @@ function makeHost(opts = {}) {
     promptImpl: opts.promptImpl || (async () => ({ accepted: true })),
     goals: {
       get() { return host.goal },
-      async pause(a, ref) { host.goalCalls.push({ op: 'pause', ref }); if (host.goal) host.goal = { ...host.goal, phase: 'paused' } },
-      async resume(a, ref) { host.goalCalls.push({ op: 'resume', ref }); if (host.goal) host.goal = { ...host.goal, phase: 'active' } }
+      async pause(a, ref) { host.goalCalls.push({ op: 'pause', ref }); if (host.goal) host.goal = { ...host.goal, phase: 'paused', activation: 'disarmed' } },
+      async resume(a, ref) { host.goalCalls.push({ op: 'resume', ref }); if (host.goal) host.goal = { ...host.goal, phase: 'active', activation: 'armed' } },
+      // 与 DSH goals.edit 契约一致：只改 objective / maxGoalRounds，phase 与 activation 保持不变。
+      async edit(a, ref, patch) {
+        host.goalCalls.push({ op: 'edit', ref, patch })
+        if (host.editThrows) throw host.editThrows
+        if (host.goal) host.goal = { ...host.goal, ...patch, revision: (Number(host.goal.revision) || 0) + 1 }
+      },
+      async clear(a, ref) { host.goalCalls.push({ op: 'clear', ref }); host.goal = null }
     },
     subagents: {
       async listDescendants() { return host.subRows || [] },
@@ -112,9 +119,44 @@ function makeHost(opts = {}) {
     sessions: opts.sessions || new Map([[sid, { header: { origin: 'root' } }]])
   }
   if (opts.autoResumeView) {
+    let current = opts.autoResumeView
+    let wake = null
+    host.watchStarts = 0
     host.sessionAutoResume = {
-      async *watch() { yield opts.autoResumeView },
-      async decide(decision) { host.decideCalls.push(decision) }
+      async *watch(signal) {
+        host.watchStarts += 1
+        let sent = 0
+        while (!(signal && signal.aborted)) {
+          if (sent > 0) {
+            const stopped = await new Promise((resolve) => {
+              wake = resolve
+              if (signal) signal.addEventListener('abort', () => resolve(true), { once: true })
+            })
+            if (stopped === true) break
+          }
+          sent += 1
+          yield current
+          if (opts.autoResumeEndAfter && sent >= opts.autoResumeEndAfter) break
+        }
+      },
+      async decide(decision) {
+        host.decideCalls.push(decision)
+        const target = Array.isArray(decision.resume) && decision.resume[0]
+        const outcome = typeof opts.autoResumeOnDecide === 'function'
+          ? opts.autoResumeOnDecide(decision, current)
+          : opts.autoResumeOnDecide
+        if (!outcome || !target) return
+        if (outcome === 'remove') {
+          current = { ...current, items: (current.items || []).filter((it) => it.sessionId !== target) }
+        } else if (outcome === 'failed') {
+          current = { ...current, items: (current.items || []).map((it) => it.sessionId === target ? { ...it, status: 'failed', errorCode: 'AUTO_RESUME_RESTORE_FAILED' } : it) }
+        } else {
+          current = { ...current, items: (current.items || []).map((it) => it.sessionId === target ? { ...it, status: outcome } : it) }
+        }
+        const go = wake
+        wake = null
+        if (go) go()
+      }
     }
   }
   return host
@@ -131,7 +173,7 @@ test('POST /control 参数、方法与权限校验', async () => {
     assert.equal(badAction.status, 400)
     assert.equal(badAction.data.code, 'bad-request')
     assert.equal((await control(env, '{not json')).status, 400)
-    const huge = await control(env, JSON.stringify({ sessionId: host.sid, action: 'pause', pad: 'x'.repeat(5000) }))
+    const huge = await control(env, JSON.stringify({ sessionId: host.sid, action: 'pause', pad: 'x'.repeat(70000) }))
     assert.equal(huge.status, 413)
     assert.equal(huge.data.code, 'body-too-large')
     const forbidden = await control(env, { sessionId: host.sid, action: 'pause' }, { peer: { principal: { kind: 'guest' } } })
@@ -282,7 +324,8 @@ test('继续：不可原生重试 → 回落为一条「接着做」的普通 fo
     assert.equal(host.promptCalls.length, 2)
     assert.deepEqual(host.promptCalls[0].content, [])
     assert.deepEqual(host.promptCalls[1].content, [{ type: 'text', text: CONTINUE_TEXT }])
-    assert.equal(host.promptCalls[1].requestId, host.promptCalls[0].requestId, '两次尝试共用同一 requestId，避免重复投递')
+    assert.notEqual(host.promptCalls[1].requestId, host.promptCalls[0].requestId, '原生重试与文本回落使用独立 requestId，避免回落消息被宿主按 id 去重吞掉')
+    assert.match(host.promptCalls[1].requestId, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
   } finally { env.dispose() }
 })
 
@@ -328,7 +371,7 @@ test('继续：暂停中的目标优先 resume，由目标驱动接着跑', asyn
 
 test('继续：原生自动续跑候选会话代为恢复（decide resume）', async () => {
   const agent = makeAgent({ status: 'idle' })
-  const host = makeHost({ agent, autoResumeView: { previousRun: 'run-1', selectionLimit: 10, items: [{ sessionId: 'sess-control-0001', status: 'awaiting-decision', title: 't' }], earlierRuns: [] } })
+  const host = makeHost({ agent, autoResumeView: { previousRun: 'run-1', selectionLimit: 10, items: [{ sessionId: 'sess-control-0001', status: 'awaiting-decision', title: 't' }], earlierRuns: [] }, autoResumeOnDecide: 'resumed' })
   const env = install(host)
   try {
     const r = await control(env, { sessionId: host.sid, action: 'continue' })
@@ -336,6 +379,74 @@ test('继续：原生自动续跑候选会话代为恢复（decide resume）', a
     assert.equal(r.data.via, 'auto-resume')
     assert.deepEqual(host.decideCalls, [{ resume: ['sess-control-0001'], dismiss: [], acknowledge: [] }])
     assert.equal(host.promptCalls.length, 0)
+  } finally { env.dispose() }
+})
+
+test('继续：宿主 watch 流自然结束后会重新订阅自动续跑（不会永久失效）', async () => {
+  const agent = makeAgent({ status: 'idle', seq: 10 })
+  const host = makeHost({
+    agent,
+    autoResumeView: { previousRun: 'run-1', selectionLimit: 10, items: [{ sessionId: 'sess-control-0001', status: 'awaiting-decision', title: 't' }], earlierRuns: [] },
+    autoResumeEndAfter: 2,
+    autoResumeOnDecide: () => { host.agent.status = 'running'; return 'resumed' }
+  })
+  const env = install(host)
+  try {
+    const first = await control(env, { sessionId: host.sid, action: 'continue' })
+    assert.equal(first.status, 200, JSON.stringify(first.data))
+    assert.equal(first.data.via, 'auto-resume')
+    assert.equal(host.watchStarts, 1)
+    await new Promise((r) => setTimeout(r, 30))
+    host.agent.status = 'idle'
+    const second = await control(env, { sessionId: host.sid, action: 'continue' })
+    assert.equal(second.status, 200, JSON.stringify(second.data))
+    assert.equal(host.watchStarts, 2, 'watch 流自然结束后，下一次继续必须重新订阅')
+  } finally { env.dispose() }
+})
+
+test('继续：宿主自动续跑直接丢弃（finished/removed）时回落普通 follow-up，不能假装成功', async () => {
+  const agent = makeAgent({ status: 'idle', seq: 12 })
+  const host = makeHost({
+    agent,
+    autoResumeView: { previousRun: 'run-1', selectionLimit: 10, items: [{ sessionId: 'sess-control-0001', status: 'awaiting-decision', title: 't' }], earlierRuns: [] },
+    autoResumeOnDecide: 'remove',
+    promptImpl: async (req) => {
+      if (Array.isArray(req.content) && req.content.length === 0) {
+        const err = new Error('NO_CONTINUABLE_FAILURE_OR_PENDING_INPUT')
+        err.code = 'session/agent-busy'
+        err.reason = 'NO_CONTINUABLE_FAILURE_OR_PENDING_INPUT'
+        throw err
+      }
+      return { accepted: true }
+    }
+  })
+  const env = install(host)
+  try {
+    const r = await control(env, { sessionId: host.sid, action: 'continue' })
+    assert.equal(r.status, 200, JSON.stringify(r.data))
+    assert.equal(host.decideCalls.length, 1, '仍会先请求宿主自动恢复')
+    assert.equal(r.data.via, 'text-continue', '宿主未真正恢复时必须回落为普通 follow-up')
+    assert.equal(host.promptCalls.length, 2)
+    assert.deepEqual(host.promptCalls[1].content, [{ type: 'text', text: CONTINUE_TEXT }])
+  } finally { env.dispose() }
+})
+
+test('继续：宿主自动续跑失败状态（failed）时回落普通 follow-up，并记录降级', async () => {
+  const agent = makeAgent({ status: 'idle', seq: 4 })
+  const host = makeHost({
+    agent,
+    autoResumeView: { previousRun: 'run-1', selectionLimit: 10, items: [{ sessionId: 'sess-control-0001', status: 'awaiting-decision', title: 't' }], earlierRuns: [] },
+    autoResumeOnDecide: 'failed'
+  })
+  const env = install(host)
+  try {
+    const r = await control(env, { sessionId: host.sid, action: 'continue' })
+    assert.equal(r.status, 200, JSON.stringify(r.data))
+    assert.equal(r.data.via, 'native-retry')
+    assert.equal(host.decideCalls.length, 1)
+    assert.ok(r.data.report.degraded.includes('auto-resume-restore-failed'))
+    assert.equal(host.promptCalls.length, 1)
+    assert.deepEqual(host.promptCalls[0].content, [])
   } finally { env.dispose() }
 })
 
@@ -425,4 +536,68 @@ test('createControl：无任何宿主服务时 describe 仍安全，handle 返�
   const bad = await c.handle('sess-x', 'nope')
   assert.equal(bad.status, 400)
   c.dispose()
+})
+
+test('POST /control 目标动作：goal-edit 只改目标字段并保留阶段，长中文目标可通过请求体上限，暂停/恢复/清除按真实 goals 契约映射', async () => {
+  const goal = { id: 'goal-http-1', revision: 7, objective: '旧目标', phase: 'paused', activation: 'disarmed', maxGoalRounds: 4, roundsStarted: 2 }
+  const host = makeHost({ goal })
+  const env = install(host)
+  try {
+    // 约 16000 个汉字（UTF-8 约 48KB）：旧的 32768 字节上限会在 HTTP 层直接 413，到不了 goals.edit
+    const longObjective = '长'.repeat(15999)
+    const edited = await control(env, { sessionId: host.sid, action: 'goal-edit', objective: longObjective, maxGoalRounds: 8 })
+    assert.equal(edited.status, 200)
+    assert.equal(edited.data.ok, true)
+    assert.equal(edited.data.action, 'goal-edit')
+    assert.equal(host.goal.objective.length, 15999)
+    assert.equal(host.goal.maxGoalRounds, 8)
+    assert.equal(host.goal.phase, 'paused', '编辑目标不改变阶段与激活状态，恢复由单独的 goal-resume 承担')
+    assert.equal(host.goal.activation, 'disarmed')
+    const editCall = host.goalCalls[host.goalCalls.length - 1]
+    assert.equal(editCall.op, 'edit')
+    assert.deepEqual(editCall.ref, { id: 'goal-http-1', revision: 7 })
+    assert.deepEqual(editCall.patch, { objective: longObjective, maxGoalRounds: 8 })
+    assert.equal(edited.data.goal.objective, longObjective)
+    assert.equal(edited.data.goal.exhausted, false)
+    assert.equal(edited.data.goal.canResume, true)
+    // 校验与不改动
+    assert.equal((await control(env, { sessionId: host.sid, action: 'goal-edit', maxGoalRounds: 0 })).data.code, 'GOAL_INVALID_MAX_ROUNDS')
+    assert.equal((await control(env, { sessionId: host.sid, action: 'goal-edit', maxGoalRounds: true })).data.code, 'GOAL_INVALID_MAX_ROUNDS')
+    assert.equal((await control(env, { sessionId: host.sid, action: 'goal-edit', maxGoalRounds: [8] })).data.code, 'GOAL_INVALID_MAX_ROUNDS')
+    assert.equal((await control(env, { sessionId: host.sid, action: 'goal-edit', objective: '   ' })).data.code, 'GOAL_INVALID_OBJECTIVE')
+    assert.equal((await control(env, { sessionId: host.sid, action: 'goal-edit', objective: '长'.repeat(16001) })).data.code, 'GOAL_INVALID_OBJECTIVE')
+    const noChange = await control(env, { sessionId: host.sid, action: 'goal-edit', maxGoalRounds: 8 })
+    assert.equal(noChange.status, 400)
+    assert.equal(noChange.data.code, 'GOAL_INVALID_EDIT')
+    // 恢复：把 paused 目标解回 active/armed；已 armed 再恢复是幂等的
+    const resumed = await control(env, { sessionId: host.sid, action: 'goal-resume' })
+    assert.equal(resumed.status, 200)
+    assert.equal(resumed.data.goal.phase, 'active')
+    assert.equal(resumed.data.goal.activation, 'armed')
+    const again = await control(env, { sessionId: host.sid, action: 'goal-resume' })
+    assert.equal(again.status, 200)
+    assert.equal(again.data.detail, 'already-armed')
+    assert.equal(host.goalCalls.filter((c) => c.op === 'resume').length, 1)
+    // 暂停 → paused；已暂停再暂停幂等，不再调用宿主
+    assert.equal((await control(env, { sessionId: host.sid, action: 'goal-pause' })).data.goal.phase, 'paused')
+    assert.equal((await control(env, { sessionId: host.sid, action: 'goal-pause' })).status, 200)
+    assert.equal(host.goalCalls.filter((c) => c.op === 'pause').length, 1)
+    // 宿主的 transition 错误透传为可行动的中文文案
+    host.editThrows = Object.assign(new Error('exhausted: increase maxGoalRounds before resuming'), { code: 'GOAL_INVALID_TRANSITION' })
+    const failed = await control(env, { sessionId: host.sid, action: 'goal-edit', maxGoalRounds: 9 })
+    assert.equal(failed.status, 409)
+    assert.equal(failed.data.code, 'GOAL_INVALID_TRANSITION')
+    assert.match(failed.data.message, /目标操作失败：目标的轮次预算已用尽，请先调高最大轮次再恢复/)
+    host.editThrows = null
+    // 清除目标
+    const cleared = await control(env, { sessionId: host.sid, action: 'goal-clear' })
+    assert.equal(cleared.status, 200)
+    assert.equal(cleared.data.goal, null)
+    const missing = await control(env, { sessionId: host.sid, action: 'goal-pause' })
+    assert.equal(missing.status, 404)
+    assert.equal(missing.data.code, 'goal-not-found')
+    const noAgent = await control(env, { sessionId: 'sess-unknown', action: 'goal-pause' })
+    assert.equal(noAgent.status, 404)
+    assert.equal(noAgent.data.code, 'goal-no-live-agent')
+  } finally { env.dispose() }
 })

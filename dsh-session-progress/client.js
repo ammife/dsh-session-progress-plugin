@@ -130,12 +130,16 @@ window.__ModuleLoader__.load({
     }
 
     // 统一的控制请求：POST /control { sessionId, action }；返回 Promise<{ ok, status, data, networkError }>，从不 reject。
-    function postControl(sid, action) {
+    function postControl(sid, action, extra) {
+      var body = { sessionId: sid, action: action }
+      if (extra && typeof extra === 'object') {
+        for (var k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) body[k] = extra[k]
+      }
       return fetch(apiUrl('/control'), {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ sessionId: sid, action: action })
+        body: JSON.stringify(body)
       }).then(function (res) {
         return res.json().catch(function () { return null }).then(function (d) {
           return { ok: !!(d && d.ok), status: res.status, data: d, networkError: false }
@@ -205,7 +209,8 @@ window.__ModuleLoader__.load({
       { key: 'showAgents', label: '子智能体' },
       { key: 'showTelemetry', label: '本轮遥测' },
       { key: 'showHealth', label: '健康信号' },
-      { key: 'takeover', label: '接管任务清单' }
+      { key: 'takeover', label: '接管任务清单' },
+      { key: 'takeoverGoal', label: '接管进行中的目标' }
     ]
     var FONT_SIZES = [
       { key: 'sm', label: '小', desc: '插件文字整体更紧凑' },
@@ -220,6 +225,8 @@ window.__ModuleLoader__.load({
     ]
     // 当前「可见且启用接管」的进度条实例数；最后一个实例卸载/隐藏时才撤销原生任务清单的隐藏标记。
     var takeoverOwners = 0
+    // 同上：当前「可见且启用接管」的目标条实例数；最后一个卸载/隐藏/关闭时长才撤销原生目标条的隐藏标记。
+    var goalTakeoverOwners = 0
     var prefListeners = []
 
     function isThemeKey(key) {
@@ -233,7 +240,7 @@ window.__ModuleLoader__.load({
     }
 
     function loadPrefs() {
-      var out = { theme: 'auto', fontSize: 'md', fontWeight: 'auto', showEta: true, showComplexity: true, showNodeTimes: true, showAgents: true, showTelemetry: true, showHealth: true, takeover: true, collapsed: false }
+      var out = { theme: 'auto', fontSize: 'md', fontWeight: 'auto', showEta: true, showComplexity: true, showNodeTimes: true, showAgents: true, showTelemetry: true, showHealth: true, takeover: true, takeoverGoal: true, collapsed: false }
       try {
         var raw = window.localStorage.getItem(PREFS_KEY)
         if (!raw) return out
@@ -284,9 +291,12 @@ window.__ModuleLoader__.load({
   --pd-font-sans:var(--dsw-font-family,var(--dsh-font-family-text,inherit));
   --pd-font-code:var(--ds-font-family-code,var(--dsh-font-family-code,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace));
   --pd-font-scale:1;
-  --pd-font-base:clamp(12px,var(--dsh-content-font-size,14px),18px);
+  --pd-font-base-host:clamp(12px,var(--dsh-content-font-size,14px),18px);
+  --pd-font-base:var(--pd-font-base-host);
   --pd-fs-tiny:calc(clamp(8px,calc(var(--pd-font-base) * .643),12px) * var(--pd-font-scale,1));
   --pd-fs-2xs:calc(clamp(9px,calc(var(--pd-font-base) * .75),13px) * var(--pd-font-scale,1));
+  /* 语境副标签：复杂度用 UI 无衬线标尺，默认 14px → 11.2px，主题不覆盖字体。 */
+  --pd-fs-label:calc(clamp(9.6px,calc(var(--pd-font-base-host) * .8),14px) * var(--pd-font-scale,1));
   --pd-fs-xs:calc(clamp(9px,calc(var(--pd-font-base) * .786),14px) * var(--pd-font-scale,1));
   --pd-fs-sm:calc(clamp(10px,calc(var(--pd-font-base) * .821),14px) * var(--pd-font-scale,1));
   --pd-fs-base-sm:calc(clamp(10px,calc(var(--pd-font-base) * .857),15px) * var(--pd-font-scale,1));
@@ -296,11 +306,11 @@ window.__ModuleLoader__.load({
   --pd-fs-title:calc(clamp(12px,calc(var(--pd-font-base) * 1),17px) * var(--pd-font-scale,1));
   --pd-fs-title-lg:calc(clamp(12px,calc(var(--pd-font-base) * 1.036),19px) * var(--pd-font-scale,1));
   --pd-fs-display:calc(clamp(13px,calc(var(--pd-font-base) * 1.107),19px) * var(--pd-font-scale,1));
-  /* 百分比只做克制的层级提升：默认比旧版动效主题收小约 17%，并随全插件字号整体缩放。 */
-  --pd-fs-pct:calc(clamp(12px,calc(var(--pd-font-base) * 1.036),18px) * var(--pd-font-scale,1));
-  --pd-fs-pct-aurora:calc(clamp(14px,calc(var(--pd-font-base) * 1.321),23px) * var(--pd-font-scale,1));
-  --pd-fs-pct-matrix:calc(clamp(14px,calc(var(--pd-font-base) * 1.25),22px) * var(--pd-font-scale,1));
-  --pd-fs-pct-chrome:calc(clamp(15px,calc(var(--pd-font-base) * 1.393),24px) * var(--pd-font-scale,1));
+  /* 百分比只做克制的层级提升：v0.6.7 再收小约 14–16%，默认 14px 基准下基础 12.5px、极光/日蚀/深海/夜莓/青瓷 15.5px、点阵星云 15px、液态金属 16.5px，并随全插件字号整体缩放。 */
+  --pd-fs-pct:calc(clamp(11px,calc(var(--pd-font-base) * .893),16px) * var(--pd-font-scale,1));
+  --pd-fs-pct-aurora:calc(clamp(12px,calc(var(--pd-font-base) * 1.107),20px) * var(--pd-font-scale,1));
+  --pd-fs-pct-matrix:calc(clamp(12px,calc(var(--pd-font-base) * 1.071),19px) * var(--pd-font-scale,1));
+  --pd-fs-pct-chrome:calc(clamp(13px,calc(var(--pd-font-base) * 1.179),21px) * var(--pd-font-scale,1));
   --pd-control:clamp(22px,calc(var(--pd-font-base) * 1.714),30px);
   --pd-control-sm:clamp(24px,calc(var(--pd-font-base) * 1.857),32px);
   --pd-dot:clamp(15px,calc(var(--pd-font-base) * 1.143),20px);
@@ -406,9 +416,8 @@ window.__ModuleLoader__.load({
 .pd-dock-glyph.is-err{background:var(--pd-err)}
 .pd-dock-glyph.is-muted{background:var(--pd-text-3)}
 .pd-dock-title{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--pd-fs-title);font-weight:600;letter-spacing:.01em;line-height:1.3;color:var(--pd-text);transition:color .2s ease}
-/* 任务性质、复杂度：降级为安静的辅助文字，用左侧发丝线与标题分隔 */
-.pd-dock-basis{flex:none;font-size:var(--pd-fs-xs);font-weight:500;line-height:1.5;letter-spacing:.04em;padding:1px 0 1px 10px;border:0;border-radius:0;box-shadow:inset 1px 0 0 color-mix(in srgb,var(--pd-line) 130%, transparent);color:var(--pd-text-3);background:transparent;white-space:nowrap}
-.pd-dock-complexity{flex:none;display:inline-flex;align-items:center;gap:3px;font-size:var(--pd-fs-xs);font-weight:500;line-height:1.5;padding:1px 0;border:0;border-radius:0;color:var(--pd-text-3);background:transparent;white-space:nowrap}
+/* 任务复杂度是顶栏唯一的语境副标签：UI 无衬线、字号、字重与字距固定，主题不覆盖字体。 */
+.pd-dock-complexity{flex:none;display:inline-flex;align-items:center;gap:3px;font-family:var(--pd-font-sans);font-style:normal;font-size:var(--pd-fs-label);font-weight:500;line-height:1.5;letter-spacing:.04em;padding:1px 0;border:0;border-radius:0;color:var(--pd-text-3);background:transparent;white-space:nowrap}
 .pd-dock-complexity.is-complex{color:var(--pd-accent)}
 .pd-dock-complexity.is-heavy{color:var(--pd-warn)}
 .pd-dock-meta{margin-left:auto;flex:0 1 auto;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:3px var(--pd-gap-x);font-size:var(--pd-fs-base-sm);color:var(--pd-text-3);white-space:nowrap;font-variant-numeric:tabular-nums;min-width:0;max-width:100%}
@@ -420,10 +429,6 @@ window.__ModuleLoader__.load({
 .pd-dock-state.is-accent{color:var(--pd-accent)}
 .pd-dock-state.is-accent::before{animation:pd-dock-pulse 1.8s ease-out infinite}
 .pd-dock-details{color:var(--pd-text-3)}
-.pd-dock-agents{display:inline-flex;align-items:center;gap:5px;font-size:var(--pd-fs-sm);font-weight:500;color:var(--pd-text-3);padding:0;border:0;border-radius:0;background:transparent;white-space:nowrap;font-variant-numeric:tabular-nums}
-.pd-dock-agents::before{content:'';width:5px;height:5px;border-radius:50%;flex:none;background:var(--pd-ok)}
-.pd-dock-agents.is-idle{color:var(--pd-text-3)}
-.pd-dock-agents.is-idle::before{background:var(--pd-text-3)}
 /* 预计时间与百分比是运行中的焦点信息：用强调色与字重体现，而不是再加一层底色 */
 .pd-dock-eta{display:inline-flex;align-items:center;font-size:var(--pd-fs-sm);font-weight:500;color:var(--pd-text-3);padding:0;border:0;border-radius:0;background:transparent;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pd-dock.is-running .pd-dock-eta{color:var(--pd-accent)}
@@ -646,7 +651,6 @@ window.__ModuleLoader__.load({
   background:linear-gradient(92deg,#f8fdff 0%,#dff7fe 42%,#c7d7ff 76%,#dcc8ff 100%);
   -webkit-background-clip:text;background-clip:text;
 }
-.pd-dock[data-pd-theme="aurora"] .pd-dock-basis{color:#9bb9cc;letter-spacing:.045em}
 .pd-dock[data-pd-theme="aurora"] .pd-dock-pct{
   font-size:var(--pd-fs-pct-aurora);font-weight:var(--pd-pct-weight);letter-spacing:-.04em;line-height:1;min-width:3em;
   color:#f4fbff;text-shadow:0 0 16px rgba(103,232,249,.3);
@@ -739,15 +743,6 @@ window.__ModuleLoader__.load({
 .pd-dock[data-pd-theme="matrix"] .pd-dock-title{
   font-family:var(--pd-font-display);font-size:var(--pd-fs-title-lg);font-weight:500;letter-spacing:.015em;line-height:1.28;color:#e8eef9;
 }
-.pd-dock[data-pd-theme="matrix"] .pd-dock-basis{
-  font-family:var(--pd-font-sans);font-size:var(--pd-fs-2xs);font-weight:500;letter-spacing:.035em;color:#95a8c4;
-  box-shadow:inset 1px 0 0 rgba(132,170,232,.26);
-}
-.pd-dock[data-pd-theme="matrix"] .pd-dock-basis::before{
-  content:"";display:inline-block;width:4px;height:4px;margin-right:6px;border-radius:50%;
-  background:var(--pd-progress);opacity:.8;vertical-align:.12em;
-}
-.pd-dock[data-pd-theme="matrix"] .pd-dock-complexity{letter-spacing:.02em}
 .pd-dock[data-pd-theme="matrix"] .pd-dock-pct{
   font-family:var(--pd-font-display);font-size:var(--pd-fs-pct-aurora);font-weight:var(--pd-pct-weight);letter-spacing:.005em;line-height:1;min-width:2.6em;
   color:var(--pd-progress);text-shadow:none;
@@ -878,7 +873,6 @@ window.__ModuleLoader__.load({
   background-size:220% 100%;-webkit-background-clip:text;background-clip:text;
   animation:pd-chrome-flow 10s linear infinite
 }
-.pd-dock[data-pd-theme="chrome"] .pd-dock-basis{color:#aabccd;letter-spacing:.05em}
 .pd-dock[data-pd-theme="chrome"] .pd-dock-pct{
   font-size:var(--pd-fs-pct-chrome);font-weight:var(--pd-pct-weight);letter-spacing:-.035em;line-height:1;min-width:2.95em;
   color:transparent;background:linear-gradient(180deg,#ffffff 0%,#dbe7f5 42%,#a9bbcd 55%,#eef6ff 74%,#c5d3e1 100%);
@@ -974,10 +968,6 @@ window.__ModuleLoader__.load({
 }
 .pd-dock[data-pd-theme="eclipse"] .pd-dock-title{
   font-family:var(--pd-font-display);font-size:var(--pd-fs-title-lg);font-weight:500;letter-spacing:.03em;line-height:1.27;color:#f1e8d8;
-}
-.pd-dock[data-pd-theme="eclipse"] .pd-dock-basis{
-  font-family:var(--pd-font-display);font-size:var(--pd-fs-2xs);letter-spacing:.11em;color:#93866f;
-  box-shadow:inset 1px 0 0 rgba(213,179,122,.22);
 }
 .pd-dock[data-pd-theme="eclipse"] .pd-dock-eta{font-family:var(--pd-font-display);letter-spacing:.02em}
 .pd-dock[data-pd-theme="eclipse"] .pd-dock-pct{
@@ -1090,10 +1080,6 @@ window.__ModuleLoader__.load({
 .pd-dock[data-pd-theme="abyss"] .pd-dock-title{
   font-family:var(--pd-font-display);font-size:var(--pd-fs-title-lg);font-weight:500;letter-spacing:.03em;line-height:1.28;color:#e4f0f2;
 }
-.pd-dock[data-pd-theme="abyss"] .pd-dock-basis{
-  font-family:var(--pd-font-display);font-size:var(--pd-fs-2xs);font-weight:500;letter-spacing:.12em;color:#8aaeb5;
-  box-shadow:inset 1px 0 0 rgba(128,185,193,.22);
-}
 .pd-dock[data-pd-theme="abyss"] .pd-dock-pct{
   font-family:var(--pd-font-display);font-size:var(--pd-fs-pct-aurora);font-weight:var(--pd-pct-weight);letter-spacing:.01em;line-height:1;min-width:2.7em;
   color:var(--pd-progress);text-shadow:0 0 20px color-mix(in srgb,var(--pd-progress) 16%,transparent);
@@ -1194,10 +1180,6 @@ window.__ModuleLoader__.load({
 }
 .pd-dock[data-pd-theme="velvet"] .pd-dock-title{
   font-family:var(--pd-font-display);font-size:var(--pd-fs-title-lg);font-weight:500;letter-spacing:.025em;line-height:1.27;color:#f2e6e8;
-}
-.pd-dock[data-pd-theme="velvet"] .pd-dock-basis{
-  font-family:var(--pd-font-display);font-style:italic;font-size:var(--pd-fs-xs);letter-spacing:.035em;color:#ad939b;
-  box-shadow:inset 1px 0 0 rgba(213,154,168,.22);
 }
 .pd-dock[data-pd-theme="velvet"] .pd-dock-pct{
   font-family:var(--pd-font-display);font-size:var(--pd-fs-pct-aurora);font-weight:var(--pd-pct-weight);letter-spacing:.01em;line-height:1;min-width:2.7em;
@@ -1304,10 +1286,6 @@ window.__ModuleLoader__.load({
 .pd-dock[data-pd-theme="celadon"] .pd-dock-title{
   font-family:var(--pd-font-display);font-size:var(--pd-fs-title-lg);font-weight:500;letter-spacing:.06em;line-height:1.28;color:#e6eee8;
 }
-.pd-dock[data-pd-theme="celadon"] .pd-dock-basis{
-  font-family:var(--pd-font-display);font-size:var(--pd-fs-2xs);letter-spacing:.12em;color:#8fa99b;
-  box-shadow:inset 1px 0 0 rgba(140,184,166,.2);
-}
 .pd-dock[data-pd-theme="celadon"] .pd-dock-pct{
   font-family:var(--pd-font-display);font-size:var(--pd-fs-pct-aurora);font-weight:var(--pd-pct-weight);letter-spacing:.02em;line-height:1;min-width:2.7em;
   color:var(--pd-progress);text-shadow:0 1px 0 rgba(0,0,0,.22);
@@ -1377,13 +1355,19 @@ window.__ModuleLoader__.load({
 .pd-dock[data-pd-theme="celadon"].is-collapsed .pd-dock-bar{padding:calc(var(--pd-bar-py) - 2px) var(--pd-bar-px)}
 .pd-dock[data-pd-theme="celadon"].is-collapsed .pd-dock-title{font-size:var(--pd-fs-md)}
 
-/* 容器查询跟随进度条自身宽度（不是窗口宽度）：大字号或窄分栏时先换行、再收起次要信息。 */
-@container (max-width: 700px){
+/* 容器查询跟随进度条自身宽度（不是窗口宽度）：
+   宽容器（默认桌面宽度 912px → 内容 868px）顶栏固定单行，空间不够时只截任务标题，右侧状态、ETA 与操作保持完整；
+   容器 ≤820px 时状态区才允许换行并左对齐；≤560px 再收起复杂度等次要信息。 */
+@container (min-width: 821px){
+  .pd-dock-top{flex-wrap:nowrap}
+  .pd-dock-meta{flex:none;flex-wrap:nowrap}
+}
+@container (max-width: 820px){
   .pd-dock-meta{margin-left:0;justify-content:flex-start}
   .pd-dock-title{flex:1 1 12em}
 }
 @container (max-width: 560px){
-  .pd-dock-basis,.pd-dock-complexity,.pd-dock-agents{display:none}
+  .pd-dock-complexity{display:none}
   .pd-dock-stages[data-line-kind="plan"]{flex-basis:100%}
   .pd-dock-foot-note{margin-left:0;flex-basis:100%}
 }
@@ -1405,6 +1389,318 @@ window.__ModuleLoader__.load({
   .pd-dock[data-pd-theme="chrome"] .pd-dock-title{animation:none !important}
 }
 
+/* ==========================================================================
+   v1.0 目标带（Goal Belt）—— 设计稿样式
+   取自仓库 v0.8 三方向融合定稿：
+     A 极光流 Aurora Flux  → 轮次轨道 / 进度
+     B 点阵星云 Dot-Matrix Nebula → 状态符（七点星团）
+     C 液态金属 Liquid Chrome → 胶囊外壳 / 控制按钮
+   目标带是 .pd-dock-bar 的第一行（不是第二张卡片），全部取值复用插件
+   现有 --pd-* token 与主题规则，不新增依赖，不改 /control 协议。
+   ========================================================================== */
+
+/* ---------- 0. 胶囊定位容器：菜单是 .pd-dock 的子元素，不进 .pd-dock-bar ---------- */
+.pd-dock{position:relative}
+
+/* ---------- 1. 目标带本体 ---------- */
+.pd-gb{
+  --_x:var(--pd-bar-px);
+  --_t:var(--pd-bar-py);
+  --pd-gb-tint:var(--pd-accent);
+  position:relative;
+  display:flex;
+  align-items:center;
+  gap:9px;
+  min-width:0;
+  min-height:39px;
+  margin:calc(-1 * var(--_t)) calc(-1 * var(--_x)) 10px;
+  padding:8px var(--_x) 9px;
+  border-radius:calc(var(--pd-bar-radius) - 1px) calc(var(--pd-bar-radius) - 1px) 0 0;
+  border-bottom:1px solid var(--pd-gb-hairline, color-mix(in srgb, var(--pd-line) 82%, transparent));
+  background:var(--pd-gb-bg,
+    linear-gradient(90deg, color-mix(in srgb, var(--pd-gb-tint) 11%, transparent) 0%, color-mix(in srgb, var(--pd-gb-tint) 3.5%, transparent) 46%, transparent 84%));
+  color:var(--pd-text);
+  font-family:var(--pd-font-sans);
+  font-size:var(--pd-fs-md);
+  line-height:1.45;
+  transition:background-color .2s ease, border-color .2s ease;
+}
+/* 主题内边距：目标带的负边距/左右内边距必须与主题 bar 的内边距一致才能全宽贴边 */
+.pd-dock[data-pd-theme="aurora"] .pd-gb{--_x:calc(var(--pd-bar-px) + 6px);--_t:calc(var(--pd-bar-py) + 4px);border-radius:calc(var(--pd-bar-radius) + 7px) calc(var(--pd-bar-radius) + 7px) 0 0}
+.pd-dock[data-pd-theme="matrix"] .pd-gb{--_x:calc(var(--pd-bar-px) + 7px);--_t:calc(var(--pd-bar-py) + 5px);border-radius:calc(clamp(13px, calc(var(--pd-font-base) * 1.02), 18px) - 1px) calc(clamp(13px, calc(var(--pd-font-base) * 1.02), 18px) - 1px) 0 0}
+.pd-dock[data-pd-theme="chrome"] .pd-gb{--_x:calc(var(--pd-bar-px) + 9px);--_t:calc(var(--pd-bar-py) + 4px);border-radius:calc(var(--pd-bar-radius) + 15px) calc(var(--pd-bar-radius) + 15px) 0 0}
+.pd-dock[data-pd-theme="eclipse"] .pd-gb{--_x:calc(var(--pd-bar-px) + 8px);--_t:calc(var(--pd-bar-py) + 6px);border-radius:calc(var(--pd-bar-radius) * .82 - 1px) calc(var(--pd-bar-radius) * .82 - 1px) 0 0}
+.pd-dock[data-pd-theme="abyss"] .pd-gb{--_x:calc(var(--pd-bar-px) + 9px);--_t:calc(var(--pd-bar-py) + 7px);border-radius:calc(var(--pd-bar-radius) + 7px) calc(var(--pd-bar-radius) + 7px) 0 0}
+.pd-dock[data-pd-theme="velvet"] .pd-gb{--_x:calc(var(--pd-bar-px) + 9px);--_t:calc(var(--pd-bar-py) + 7px);border-radius:calc(var(--pd-bar-radius) + 10px) calc(var(--pd-bar-radius) + 10px) 0 0}
+.pd-dock[data-pd-theme="celadon"] .pd-gb{--_x:calc(var(--pd-bar-px) + 7px);--_t:calc(var(--pd-bar-py) + 5px);border-radius:calc(clamp(7px, calc(var(--pd-font-base) * .5), 10px) - 1px) calc(clamp(7px, calc(var(--pd-font-base) * .5), 10px) - 1px) 0 0}
+
+/* 状态色调：同一套 token，顶栏状态点、星团、轮次轨道、编辑边框一起变 */
+.pd-gb.is-warn{--pd-gb-tint:var(--pd-warn)}
+.pd-gb.is-err{--pd-gb-tint:var(--pd-err)}
+.pd-gb.is-muted{--pd-gb-tint:var(--pd-text-3)}
+
+/* 主题质感（只是底纹差异，结构完全一致） */
+.pd-dock[data-pd-theme="aurora"] .pd-gb{
+  --pd-gb-hairline:rgba(148,197,220,.20);
+  --pd-gb-bg:
+    radial-gradient(90% 190% at 5% 0%, color-mix(in srgb, var(--pd-gb-tint) 19%, transparent), transparent 62%),
+    linear-gradient(90deg, color-mix(in srgb, var(--pd-gb-tint) 6%, transparent), transparent 72%);
+}
+.pd-dock[data-pd-theme="matrix"] .pd-gb{
+  --pd-gb-hairline:rgba(132,170,232,.18);
+  --pd-gb-bg:
+    radial-gradient(rgba(132,170,232,.24) 1.05px, transparent 1.2px) 0 0 / 12px 12px,
+    linear-gradient(90deg, color-mix(in srgb, var(--pd-gb-tint) 12%, transparent), transparent 80%);
+}
+.pd-dock[data-pd-theme="chrome"] .pd-gb{
+  --pd-gb-hairline:rgba(255,255,255,.22);
+  --pd-gb-bg:
+    linear-gradient(100deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,.025) 34%, transparent 62%),
+    linear-gradient(90deg, color-mix(in srgb, var(--pd-gb-tint) 10%, transparent), transparent 82%);
+}
+
+/* ---------- 2. 状态符：点阵星云七点星团（B） ---------- */
+.pd-gb-neb{flex:none;width:18px;height:18px;overflow:visible;color:var(--pd-accent);transition:color .2s ease}
+.pd-gb-neb circle{fill:currentColor;opacity:.92}
+.pd-gb.is-active .pd-gb-neb{filter:drop-shadow(0 0 6px color-mix(in srgb, var(--pd-accent) 55%, transparent))}
+.pd-gb.is-active .pd-gb-neb circle{animation:pd-gb-breathe 2.8s ease-in-out infinite}
+.pd-gb.is-active .pd-gb-neb circle:nth-child(2){animation-delay:.15s}
+.pd-gb.is-active .pd-gb-neb circle:nth-child(3){animation-delay:.3s}
+.pd-gb.is-active .pd-gb-neb circle:nth-child(4){animation-delay:.45s}
+.pd-gb.is-active .pd-gb-neb circle:nth-child(5){animation-delay:.6s}
+.pd-gb.is-active .pd-gb-neb circle:nth-child(6){animation-delay:.75s}
+.pd-gb.is-active .pd-gb-neb circle:nth-child(7){animation-delay:.9s}
+@keyframes pd-gb-breathe{0%,100%{opacity:.34}50%{opacity:1}}
+.pd-gb.is-warn .pd-gb-neb{color:var(--pd-warn);filter:none}
+.pd-gb.is-err .pd-gb-neb{color:var(--pd-err);filter:drop-shadow(0 0 5px color-mix(in srgb, var(--pd-err) 40%, transparent))}
+.pd-gb.is-muted .pd-gb-neb{color:color-mix(in srgb, var(--pd-accent) 62%, var(--pd-text-3));filter:none}
+.pd-gb.is-muted .pd-gb-neb circle{opacity:.72}
+
+/* ---------- 3. 目标文字：一行说清，点开成多行 ---------- */
+.pd-gb-textbtn{
+  flex:1 1 auto;
+  min-width:0;
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:0;
+  border:0;
+  border-radius:6px;
+  background:transparent;
+  color:inherit;
+  font:inherit;
+  text-align:left;
+  cursor:pointer;
+}
+.pd-gb-label{
+  flex:0 1 auto;
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  font-family:var(--pd-font-sans);
+  font-size:var(--pd-fs-md);
+  font-weight:500;
+  letter-spacing:.005em;
+  line-height:1.5;
+  color:var(--pd-text);
+}
+.pd-dock[data-pd-theme="matrix"] .pd-gb-label{font-family:var(--pd-font-display);letter-spacing:.012em}
+.pd-gb-chev{flex:none;width:12px;height:12px;color:var(--pd-text-3);transition:transform .18s ease, color .18s ease}
+.pd-gb-textbtn:hover .pd-gb-chev{color:var(--pd-text-2)}
+.pd-gb.is-expanded{align-items:flex-start}
+.pd-gb.is-expanded .pd-gb-textbtn{align-items:flex-start}
+.pd-gb.is-expanded .pd-gb-chev{transform:rotate(180deg);margin-top:4px}
+.pd-gb.is-expanded .pd-gb-neb{margin-top:2px}
+.pd-gb.is-expanded .pd-gb-label{flex:1 1 auto;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.55}
+.pd-gb.is-expanded .pd-gb-rounds,.pd-gb.is-expanded .pd-gb-state,.pd-gb.is-expanded .pd-gb-act{margin-top:1px}
+
+/* ---------- 4. 状态词：只说「为什么停下」 ---------- */
+.pd-gb-state{
+  flex:none;
+  min-width:0;
+  max-width:16em;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  font-size:var(--pd-fs-sm);
+  font-weight:600;
+  letter-spacing:.01em;
+  color:var(--pd-warn);
+  font-variant-numeric:tabular-nums;
+}
+.pd-gb.is-err .pd-gb-state{color:var(--pd-err)}
+.pd-gb.is-muted .pd-gb-state{color:var(--pd-text-3);font-weight:500}
+
+/* ---------- 5. 轮次：一个数字 + 一把极光细轨（A） ---------- */
+.pd-gb-rounds{
+  flex:none;
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  white-space:nowrap;
+  font-size:var(--pd-fs-sm);
+  font-weight:500;
+  color:var(--pd-text-2);
+  font-variant-numeric:tabular-nums lining-nums;
+}
+.pd-gb-rounds b{font-weight:600;color:var(--pd-text)}
+.pd-gb-rounds i{font-style:normal;color:var(--pd-text-3);margin:0 1px}
+.pd-gb-rail{
+  position:relative;
+  flex:none;
+  display:block;
+  width:56px;
+  height:3px;
+  border-radius:999px;
+  background:color-mix(in srgb, var(--pd-text) 11%, transparent);
+  box-shadow:inset 0 1px 1px rgba(0,0,0,.35);
+}
+.pd-gb-rail > span{
+  position:relative;
+  display:block;
+  height:100%;
+  border-radius:999px;
+  background:linear-gradient(90deg, color-mix(in srgb, var(--pd-accent) 38%, transparent) 0%, var(--pd-accent) 100%);
+  box-shadow:0 0 8px color-mix(in srgb, var(--pd-accent) 48%, transparent);
+}
+.pd-gb-rail > span::after{
+  content:'';
+  position:absolute;
+  right:-2px;
+  top:50%;
+  width:5px;
+  height:5px;
+  margin-top:-2.5px;
+  border-radius:50%;
+  background:#fff;
+  box-shadow:0 0 0 2px color-mix(in srgb, var(--pd-accent) 26%, transparent), 0 0 8px 1px var(--pd-accent);
+}
+.pd-gb.is-warn .pd-gb-rail > span{background:linear-gradient(90deg, color-mix(in srgb, var(--pd-warn) 36%, transparent), var(--pd-warn));box-shadow:0 0 8px color-mix(in srgb, var(--pd-warn) 40%, transparent)}
+.pd-gb.is-warn .pd-gb-rail > span::after{box-shadow:0 0 0 2px color-mix(in srgb, var(--pd-warn) 24%, transparent), 0 0 8px 1px var(--pd-warn)}
+.pd-gb.is-err .pd-gb-rail > span{background:linear-gradient(90deg, color-mix(in srgb, var(--pd-err) 36%, transparent), var(--pd-err));box-shadow:0 0 8px color-mix(in srgb, var(--pd-err) 42%, transparent)}
+.pd-gb.is-err .pd-gb-rail > span::after{box-shadow:0 0 0 2px color-mix(in srgb, var(--pd-err) 24%, transparent), 0 0 8px 1px var(--pd-err)}
+
+/* ---------- 6. 控制：一个主轴动作 + 更多菜单（C） ---------- */
+.pd-gb-act{flex:none;display:inline-flex;align-items:center;gap:4px}
+.pd-gb-more{flex:none}
+.pd-gb-more[aria-expanded="true"]{color:var(--pd-text);background:var(--pd-soft-strong)}
+.pd-gb-menu{
+  position:absolute;
+  z-index:40;
+  top:var(--pd-gb-menu-top, 46px);
+  right:var(--pd-gb-menu-right, calc(var(--pd-bar-px) + 26px));
+  display:flex;
+  flex-direction:column;
+  gap:1px;
+  min-width:196px;
+  padding:5px;
+  border-radius:12px;
+  border:1px solid color-mix(in srgb, var(--pd-line) 92%, transparent);
+  background:color-mix(in srgb, var(--pd-card) 90%, #02040a);
+  box-shadow:0 20px 46px -14px rgba(0,0,0,.7), 0 2px 10px rgba(0,0,0,.45);
+  backdrop-filter:blur(18px) saturate(1.2);
+  font-family:var(--pd-font-sans);
+  font-size:var(--pd-fs-base-sm);
+  line-height:1.3;
+  color:var(--pd-text-2);
+}
+.pd-gb-mi{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  width:100%;
+  height:31px;
+  padding:0 9px;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  color:var(--pd-text-2);
+  font:inherit;
+  text-align:left;
+  white-space:nowrap;
+  cursor:pointer;
+}
+.pd-gb-mi svg{flex:none;width:13px;height:13px;color:var(--pd-text-3)}
+.pd-gb-mi small{margin-left:auto;padding-left:14px;font-size:var(--pd-fs-xs);color:var(--pd-text-3);font-variant-numeric:tabular-nums}
+.pd-gb-mi:hover,.pd-gb-mi.is-focus{background:var(--pd-soft-strong);color:var(--pd-text)}
+.pd-gb-mi.is-danger{color:var(--pd-err)}
+.pd-gb-mi.is-danger svg{color:var(--pd-err)}
+.pd-gb-mi.is-danger:hover,.pd-gb-mi.is-danger.is-focus{background:color-mix(in srgb, var(--pd-err) 13%, transparent);color:var(--pd-err)}
+.pd-gb-mi.is-armed{background:color-mix(in srgb, var(--pd-err) 18%, transparent);color:var(--pd-err)}
+.pd-gb-sep{height:1px;margin:4px 6px;background:color-mix(in srgb, var(--pd-line) 72%, transparent)}
+
+/* ---------- 7. 编辑态：带内原位展开 ---------- */
+.pd-gb.is-editing{display:block;padding-top:10px;padding-bottom:11px}
+.pd-gb-ta{
+  display:block;
+  box-sizing:border-box;
+  width:100%;
+  min-height:58px;
+  padding:8px 10px;
+  resize:none;
+  border-radius:10px;
+  border:1px solid color-mix(in srgb, var(--pd-accent) 42%, transparent);
+  background:rgba(5,12,22,.55);
+  color:var(--pd-text);
+  font:inherit;
+  font-size:var(--pd-fs-md);
+  line-height:1.55;
+  outline:none;
+}
+.pd-gb-ta:focus{border-color:color-mix(in srgb, var(--pd-accent) 72%, transparent);box-shadow:0 0 0 2px color-mix(in srgb, var(--pd-accent) 22%, transparent)}
+.pd-gb-editrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.pd-gb-editrow label{display:inline-flex;align-items:center;gap:6px;font-size:var(--pd-fs-sm);color:var(--pd-text-2)}
+.pd-gb-num{
+  box-sizing:border-box;
+  width:64px;
+  height:24px;
+  padding:0 6px;
+  border-radius:7px;
+  border:1px solid color-mix(in srgb, var(--pd-accent) 32%, transparent);
+  background:rgba(5,12,22,.55);
+  color:var(--pd-text);
+  font:inherit;
+  font-size:var(--pd-fs-sm);
+  font-variant-numeric:tabular-nums;
+  text-align:right;
+  outline:none;
+}
+.pd-gb-num:focus{border-color:color-mix(in srgb, var(--pd-accent) 70%, transparent);box-shadow:0 0 0 2px color-mix(in srgb, var(--pd-accent) 20%, transparent)}
+.pd-gb-hint{font-size:var(--pd-fs-xs);color:var(--pd-text-3);white-space:nowrap}
+.pd-gb-editbtns{margin-left:auto;display:inline-flex;align-items:center;gap:5px}
+.pd-gb-err{display:flex;align-items:center;gap:5px;margin-top:7px;font-size:var(--pd-fs-sm);font-weight:500;color:var(--pd-err)}
+.pd-gb-err svg{flex:none;width:12px;height:12px}
+
+/* ---------- 8. 空闲：目标保持可见，等下一轮开始 ---------- */
+.pd-gb-quiet{margin:2px 0 4px;display:flex;align-items:center;gap:8px;font-size:var(--pd-fs-base-sm);color:var(--pd-text-3)}
+.pd-gb-quiet::before{content:'';flex:none;width:4px;height:4px;border-radius:50%;background:color-mix(in srgb, var(--pd-accent) 60%, var(--pd-text-3))}
+
+/* ---------- 9. 键盘与动效偏好 ---------- */
+.pd-gb-textbtn:focus-visible,.pd-gb-more:focus-visible,.pd-gb-mi:focus-visible,.pd-gb-ta:focus-visible,.pd-gb-num:focus-visible{outline:2px solid var(--pd-accent);outline-offset:1px}
+@media (prefers-reduced-motion: reduce){
+  .pd-gb.is-active .pd-gb-neb circle{animation:none;opacity:.92}
+  .pd-gb.is-active .pd-gb-neb{filter:none}
+  .pd-gb-rail > span::after{display:none}
+  .pd-gb,.pd-gb-chev{transition:none}
+}
+html[data-dsh-reduce-motion="1"] .pd-gb.is-active .pd-gb-neb circle{animation:none;opacity:.92}
+
+/* ---------- 10. 容器响应（容器是 .pd-dock，宽 912 / ≤820 换行 / ≤560 收轨） ---------- */
+@container (max-width: 820px){
+  .pd-gb{flex-wrap:wrap;row-gap:5px}
+  .pd-gb-textbtn{flex:1 1 200px}
+  .pd-gb-rounds{margin-left:27px}
+  .pd-gb-menu{right:var(--pd-gb-menu-right, calc(var(--pd-bar-px) + 14px))}
+}
+@container (max-width: 560px){
+  .pd-gb-rail{display:none}
+  .pd-gb-state{max-width:7em}
+}
+
+/* 接管开关：只有当目标带确实渲染（存在未完成目标且用户未关闭「接管进行中的目标」）时才隐藏原生目标条；
+   属性由进度条组件在根元素 html 上设置，卸载或插件停用时自动移除，原生目标条随即恢复。 */
+html[data-dsh-progress-owns-goal="1"] [data-goal-bar]{display:none !important}
 html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !important}`
     // -----------------------------------------------------------------------
     // 本轮结束提示条：挂在对话流每一轮的末尾（conversation.chat.turnTail）。
@@ -1986,6 +2282,7 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
       // 判定依据：本轮在插件里点过继续并成功；或会话最新实况已经在跑（轮次 >= 本轮），或已推进到更大轮次。
       var snap = liveSnap && liveSnap.sid === sid ? liveSnap : null
       var snapTurn = snap && typeof snap.turnNo === 'number' ? snap.turnNo : null
+      var liveNow = snap && snap.state ? liveNormalize(snap.state) : ''
       var superseded = resumed || !!(snap && (
         (snap.state === 'running' && (snapTurn == null || snapTurn >= turnNo))
         || (snapTurn != null && snapTurn > turnNo)))
@@ -1995,7 +2292,10 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
       if (st === 'running') return null
       var diag = diagOf(live)
       var control = data.control
-      var canContinue = !!(control && control.canContinue)
+      // /turn 的 control 只反映第 N 轮自身；会话当前是否在跑必须以实时快照为准（否则会留下陈旧布尔值）。
+      var continueState = bad || st === 'stopped' || st === 'terminated'
+      var canContinue = !!(control && control.canControl !== false && continueState && (snap ? liveNow !== '' && liveNow !== 'running' : control.canContinue))
+      var waitingOtherRun = liveNow === 'running' || (!snap && !!(control && control.canControl !== false && bad && control.canContinue === false))
       var contLabel = diag && diag.retryable ? '重试并继续' : '继续'
       var titles = { delivered: '本轮已交付', done: '本轮已交付', ended: '本轮任务结束', idle: '本轮任务结束', failed: '本轮任务出错', interrupted: '本轮已中断', truncated: '本轮输出截断', stopped: '本轮已暂停', terminated: '本轮已终止' }
       var parts = []
@@ -2006,7 +2306,7 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
       if (live.turnDeliverables) parts.push('产物 ' + live.turnDeliverables + ' 个')
       if (live.endError) parts.push(live.endError)
       var hint = st === 'delivered' || st === 'done' ? '本轮交付已完成'
-        : ((bad || st === 'stopped' || st === 'terminated') && control && control.canContinue === false && control.canControl !== false ? '会话已恢复运行：等待本轮完成即可'
+        : (waitingOtherRun ? '会话已恢复运行：等待本轮完成即可'
         : (diag && diag.retryable ? '可重试：点「重试并继续」，或直接发消息'
           : st === 'stopped' ? '已暂停：点「继续」从断点接着做'
             : st === 'terminated' ? '已终止：点「继续」可接着做'
@@ -2167,28 +2467,6 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
       }
     }
 
-    /** 本轮子智能体汇总（来自服务端 live.agents；旧服务端没有就不显示）。 */
-    function dockAgents(live) {
-      if (!live || !Array.isArray(live.agents) || !live.agents.length) return null
-      var total = live.agents.length
-      var active = 0
-      var lines = []
-      for (var i = 0; i < total; i++) {
-        var a = live.agents[i] && typeof live.agents[i] === 'object' ? live.agents[i] : {}
-        if (a.active) active++
-        var label = typeof a.label === 'string' && a.label ? a.label : '子智能体'
-        var st = typeof a.stateLabel === 'string' && a.stateLabel ? a.stateLabel : ''
-        var pct = typeof a.percent === 'number' ? ' ' + Math.round(a.percent) + '%' : ''
-        lines.push(label + ' · ' + (st || '进行中') + pct)
-      }
-      return {
-        total: total,
-        active: active,
-        text: total + ' 个子智能体' + (active ? ' · ' + active + ' 运行中' : ''),
-        title: '本轮子智能体：\n' + lines.join('\n')
-      }
-    }
-
     /** 预计时间 + 本轮已用时长。ETA 只在本轮运行中有意义；已结束只展示本轮实际用时。 */
     /** 服务端给了 etaText 就直接用（含历史轮次均值）；没给（例如服务端模块还没重载）时，按本轮已有字段兜底估算。 */
     function dockTiming(live, state) {
@@ -2310,25 +2588,74 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
       var sControl = React.useState(null), control = sControl[0], setControl = sControl[1]
       var sCtlBusy = React.useState(''), ctlBusy = sCtlBusy[0], setCtlBusy = sCtlBusy[1]
       var sCtlErr = React.useState(''), ctlErr = sCtlErr[0], setCtlErr = sCtlErr[1]
+      var sGoalEditing = React.useState(false), goalEditing = sGoalEditing[0], setGoalEditing = sGoalEditing[1]
+      var sGoalDraft = React.useState(''), goalDraft = sGoalDraft[0], setGoalDraft = sGoalDraft[1]
+      var sGoalRounds = React.useState(''), goalRounds = sGoalRounds[0], setGoalRounds = sGoalRounds[1]
+      var sGoalBusy = React.useState(''), goalBusy = sGoalBusy[0], setGoalBusy = sGoalBusy[1]
+      var sGoalErr = React.useState(''), goalErr = sGoalErr[0], setGoalErr = sGoalErr[1]
+      var sGoalOpen = React.useState(false), goalOpen = sGoalOpen[0], setGoalOpen = sGoalOpen[1]
+      var sGoalMenu = React.useState(''), goalMenu = sGoalMenu[0], setGoalMenu = sGoalMenu[1]
       var aliveRef = React.useRef(true)
       var refreshRef = React.useRef(null)
       var ctlErrTimer = React.useRef(null)
       var copyTimer = React.useRef(null)
       var fxRef = React.useRef(null)
+      var dockRef = React.useRef(null)
       var fxCtlRef = React.useRef(null)
       var fxStateRef = React.useRef({})
+      var goalErrTimer = React.useRef(null)
+      var goalArmTimer = React.useRef(null)
+      var goalNumRef = React.useRef(null)
+      var goalTaRef = React.useRef(null)
+      var goalMoreRef = React.useRef(null)
+      var goalFocusRef = React.useRef('text')
+      var goalResumeRef = React.useRef(false)
       var themeKey0 = prefs.theme || 'auto'
       var skin0 = CANVAS_SKINS[themeKey0] === true ? themeKey0 : ''
       var fxLive0 = data && data.sid === sid && data.live && typeof data.live === 'object' ? data.live : null
       var fxActive0 = !!(skin0 && fxLive0 && fxLive0.state && fxLive0.state !== 'empty')
       var fxSig0 = fxActive0 ? String(fxLive0.state || '') + '|' + String(fxLive0.percent == null ? '' : fxLive0.percent) : ''
+      var goalObj0 = sid && data && data.sid === sid && data.goal && typeof data.goal === 'object' ? data.goal : null
+      var goalId0 = goalObj0 && goalObj0.id ? String(goalObj0.id) : ''
+      var goalOn0 = !!(goalObj0 && String(goalObj0.phase || '') !== 'complete') && prefs.takeoverGoal !== false
 
       React.useEffect(function () {
         return function () {
           if (copyTimer.current) { clearTimeout(copyTimer.current); copyTimer.current = null }
           if (ctlErrTimer.current) { clearTimeout(ctlErrTimer.current); ctlErrTimer.current = null }
+          if (goalErrTimer.current) { clearTimeout(goalErrTimer.current); goalErrTimer.current = null }
+          if (goalArmTimer.current) { clearTimeout(goalArmTimer.current); goalArmTimer.current = null }
         }
       }, [])
+
+      // 切换目标（新建 / 清除后重建）时，重置目标带的本地编辑、展开、菜单与清除确认状态。
+      React.useEffect(function () {
+        setGoalEditing(false)
+        setGoalErr('')
+        setGoalOpen(false)
+        setGoalMenu('')
+        goalResumeRef.current = false
+        if (goalArmTimer.current) { clearTimeout(goalArmTimer.current); goalArmTimer.current = null }
+      }, [goalId0, goalOn0])
+
+      // 编辑态打开后把焦点交给对应输入框：编辑目标… → 目标内容；调高轮次 / 调整最大轮次… → 最大轮次。
+      React.useEffect(function () {
+        if (!goalEditing) return
+        var el = goalFocusRef.current === 'rounds' ? goalNumRef.current : goalTaRef.current
+        if (el && typeof el.focus === 'function') { try { el.focus() } catch (e) { /* ignore */ } }
+      }, [goalEditing])
+
+      // 更多菜单贴着 ⋯ 按钮定位：开菜单与调整窗口尺寸时按真实布局写 CSS 变量。
+      // 目标带在窄容器换行后会变高，固定 top:46px 会压住第二行（轮次/按钮），所以必须量一次按钮位置。
+      React.useEffect(function () {
+        if (!goalMenu || goalEditing) return undefined
+        placeGoalMenu()
+        var w = typeof window !== 'undefined' ? window : null
+        if (!w || typeof w.addEventListener !== 'function') return undefined
+        function onGoalMenuResize() { placeGoalMenu() }
+        w.addEventListener('resize', onGoalMenuResize)
+        return function () { if (typeof w.removeEventListener === 'function') w.removeEventListener('resize', onGoalMenuResize) }
+      }, [goalMenu, goalEditing])
 
       // ---- 动效皮肤画布：只在 aurora / matrix 且进度条可见时启动；卸载、切皮肤或进度条隐藏时全部清理 ----
       React.useEffect(function () {
@@ -2455,13 +2782,15 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
 
         function accept(d) {
           if (!alive) return
-          publishLive(sid, d && d.ok === true ? d : null)
-          if (!d || d.ok !== true) { setData({ sid: sid, live: null, title: '', control: null }); setControl(null); return }
+          var ok = !!(d && d.ok === true)
+          publishLive(sid, ok ? d : null)
+          if (!ok) { setData({ sid: sid, live: null, title: '', control: null, goal: null }); setControl(null); return }
           setData({
             sid: sid,
             live: d.live && typeof d.live === 'object' ? d.live : null,
             title: typeof d.title === 'string' ? d.title : '',
-            control: d.control && typeof d.control === 'object' ? d.control : null
+            control: d.control && typeof d.control === 'object' ? d.control : null,
+            goal: d.goal && typeof d.goal === 'object' ? d.goal : null
           })
           setControl(d.control && typeof d.control === 'object' ? d.control : null)
         }
@@ -2533,6 +2862,8 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
         function onVis() {
           if (typeof document === 'undefined') return
           if (document.visibilityState === 'hidden') { closeStream(); return }
+          // 回到前台时重新给 SSE 机会：后台期间失败计数可能已超过 3，不复位就永远停在轮询。
+          if (!stream && streamFails > 0) streamFails = 0
           tick()
           if (!stream && streamFails <= 3) openStream()
         }
@@ -2569,18 +2900,385 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
         }
       }, [takeoverVisible, prefs.takeover])
 
+      // 目标带同样接管原生目标条：只有目标带确实渲染（存在未完成目标且未关掉「接管进行中的目标」）时才隐藏原生条。
+      var gv0 = sid && data && data.sid === sid && data.goal && typeof data.goal === 'object' ? data.goal : null
+      var goalTakeover = !!(gv0 && String(gv0.phase || '') !== 'complete') && prefs.takeoverGoal !== false
+      React.useEffect(function () {
+        if (!goalTakeover) return undefined
+        if (typeof document === 'undefined' || !document.documentElement) return undefined
+        var root = document.documentElement
+        goalTakeoverOwners += 1
+        root.setAttribute('data-dsh-progress-owns-goal', '1')
+        var released = false
+        return function () {
+          if (released) return
+          released = true
+          goalTakeoverOwners = Math.max(0, goalTakeoverOwners - 1)
+          if (goalTakeoverOwners === 0) root.removeAttribute('data-dsh-progress-owns-goal')
+        }
+      }, [goalTakeover])
+
       if (!sid || !data || data.sid !== sid) return null
       var live = data.live && typeof data.live === 'object' ? data.live : null
-      // 没有真实会话活动就隐藏：空白新会话上不挂空进度条，等本轮真正开始后再出现。
-      if (!live || !live.state || live.state === 'empty') return null
+      var liveActive = !!(live && live.state && live.state !== 'empty')
+      var goal = data.goal && typeof data.goal === 'object' ? data.goal : null
+      var goalLive = !!(goal && String(goal.phase || '') !== 'complete')
+      var goalOn = goalLive && prefs.takeoverGoal !== false
+      // 既没有真实会话活动、也没有可接管的目标就隐藏：空白新会话上不挂空进度条，等本轮真正开始后再出现。
+      if (!liveActive && !goalOn) return null
+
+      // ---- 目标带（v1.0 定稿）：进度胶囊 .pd-dock-bar 的第一行，数据来自同一份 /live·/stream 的 goal 字段。 ----
+      var roundsStarted = goal && Number.isFinite(Number(goal.roundsStarted)) ? Math.max(0, Number(goal.roundsStarted)) : 0
+      var maxRounds = goal && Number.isFinite(Number(goal.maxGoalRounds)) ? Math.max(0, Number(goal.maxGoalRounds)) : 0
+      var goalExhausted = !!(goal && (goal.exhausted === true || (maxRounds > 0 && roundsStarted >= maxRounds)))
+      var goalPhaseRaw = goal ? String(goal.phase || '') : ''
+      var goalActivation = goal && goal.activation === 'disarmed' ? 'disarmed' : 'armed'
+      var goalCanPause = !!(goal && goalPhaseRaw === 'active' && goal.activation !== 'disarmed' && goal.canPause !== false)
+      var goalCanResume = !!(goal && goal.canResume === true)
+      var goalCanEdit = !!(goal && goal.canEdit !== false)
+      var goalCanClear = !!(goal && goal.canClear !== false)
+      var goalBlocked = goal && goal.blockedReason && typeof goal.blockedReason === 'object' && goal.blockedReason.message ? String(goal.blockedReason.message) : ''
+      var goalPhase = 'active'
+      if (goalExhausted) goalPhase = 'exhausted'
+      else if (goalPhaseRaw === 'blocked') goalPhase = 'blocked'
+      else if (goalPhaseRaw === 'paused' || (goalPhaseRaw === 'active' && goal.activation === 'disarmed')) goalPhase = 'paused'
+      // 本轮没有活动时目标带只留一行安静状态（idle）；有活动时按真实阶段着色。
+      var goalBeltPhase = liveActive ? goalPhase : 'idle'
+      var goalClsKey = goalBeltPhase === 'active' ? 'active' : goalBeltPhase === 'paused' ? 'warn' : (goalBeltPhase === 'blocked' || goalBeltPhase === 'exhausted') ? 'err' : 'muted'
+      var goalText = goal ? String(goal.objective || '') : ''
+      var goalWord = ''
+      var goalWordTitle = ''
+      if (goalBeltPhase === 'paused') { goalWord = '已暂停 · 待恢复'; goalWordTitle = '目标已被暂停，恢复后从断点继续' }
+      else if (goalBeltPhase === 'blocked') { goalWord = goalBlocked ? '受阻 · ' + goalBlocked : '受阻'; goalWordTitle = goalBlocked ? '受阻原因：' + goalBlocked : '目标受到阻塞' }
+      else if (goalBeltPhase === 'exhausted') { goalWord = '预算用尽'; goalWordTitle = '轮次预算已用尽：调高最大轮次后可恢复' }
+      else if (goalBeltPhase === 'idle') { goalWord = '本轮尚无活动'; goalWordTitle = '目标仍在进行中，本轮尚未开始' }
+      var goalRailPct = maxRounds > 0 ? Math.min(100, Math.max(0, (roundsStarted / maxRounds) * 100)) : 0
+      var goalRailText = (Math.round(goalRailPct * 100) / 100) + '%'
+
+      // 菜单定位：以整条目标带的底边定 top、以 ⋯ 按钮的右缘定 right（在 .pd-dock 内实测；
+      // 窄容器顶栏换行/目标带变高时菜单仍落在带子下方、不被内容压住；无布局环境时回落到 CSS 默认值）。
+      function placeGoalMenu() {
+        var dock = dockRef.current
+        var btn = goalMoreRef.current
+        if (!dock || !btn || typeof dock.getBoundingClientRect !== 'function' || typeof btn.getBoundingClientRect !== 'function') return
+        try {
+          var d = dock.getBoundingClientRect()
+          var b = btn.getBoundingClientRect()
+          if (!d || !b || !(b.width || b.height) || !(d.width || d.height)) return
+          var style = dock.style
+          if (!style || typeof style.setProperty !== 'function') return
+          var band = typeof dock.querySelector === 'function' ? dock.querySelector('.pd-gb') : null
+          var g = band && typeof band.getBoundingClientRect === 'function' ? band.getBoundingClientRect() : null
+          var anchorBottom = g && g.height ? g.bottom : b.bottom
+          style.setProperty('--pd-gb-menu-top', Math.max(0, Math.round(anchorBottom - d.top + 6)) + 'px')
+          style.setProperty('--pd-gb-menu-right', Math.max(0, Math.round(d.right - b.right)) + 'px')
+        } catch (e) { /* 测试或无布局环境：保持 CSS 默认定位 */ }
+      }
+      function clearGoalArm() {
+        if (goalArmTimer.current) { clearTimeout(goalArmTimer.current); goalArmTimer.current = null }
+      }
+      function showGoalError(msg) {
+        setGoalErr(msg)
+        if (goalErrTimer.current) clearTimeout(goalErrTimer.current)
+        goalErrTimer.current = setTimeout(function () { goalErrTimer.current = null; if (aliveRef.current) setGoalErr('') }, 6000)
+      }
+      function closeGoalMenu(returnFocus) {
+        clearGoalArm()
+        setGoalMenu('')
+        var more = goalMoreRef.current
+        if (returnFocus && more && typeof more.focus === 'function') more.focus()
+      }
+      function runGoal(action, extra) {
+        if (!sid || goalBusy) return Promise.resolve(false)
+        setGoalBusy(action)
+        setGoalErr('')
+        return postControl(sid, action, extra).then(function (r) {
+          if (!aliveRef.current) return false
+          setGoalBusy('')
+          if (r.ok) {
+            var nextGoal = r.data && r.data.goal && typeof r.data.goal === 'object' ? r.data.goal : null
+            var nextCtl = r.data && r.data.control && typeof r.data.control === 'object' ? r.data.control : null
+            setData(function (prev) {
+              if (!prev || prev.sid !== sid) return prev
+              return Object.assign({}, prev, { goal: nextGoal, control: nextCtl || prev.control || null })
+            })
+            if (nextCtl) setControl(nextCtl)
+            if (typeof refreshRef.current === 'function') refreshRef.current()
+            return true
+          }
+          showGoalError(controlErrorText(r))
+          return false
+        })
+      }
+      function pauseGoal() {
+        clearGoalArm()
+        setGoalMenu('')
+        runGoal('goal-pause')
+      }
+      function resumeGoal() {
+        clearGoalArm()
+        setGoalMenu('')
+        runGoal('goal-resume')
+      }
+      function startEditGoal(focusWhat) {
+        if (!goal || goalBusy) return
+        setGoalDraft(String(goal.objective || ''))
+        setGoalRounds(String(maxRounds > 0 ? maxRounds : 1))
+        setGoalErr('')
+        goalResumeRef.current = false
+        goalFocusRef.current = focusWhat === 'rounds' ? 'rounds' : 'text'
+        setGoalEditing(true)
+      }
+      function raiseGoalBudget() {
+        clearGoalArm()
+        setGoalMenu('')
+        startEditGoal('rounds')
+        // 「调高轮次」的承诺是「调高并恢复」：宿主的 goals.edit 只改轮次、不会解除暂停/受阻，所以保存成功后还要链一次 goal-resume。
+        goalResumeRef.current = true
+      }
+      function cancelEditGoal() {
+        if (goalBusy === 'goal-edit') return
+        goalResumeRef.current = false
+        setGoalEditing(false)
+        setGoalErr('')
+      }
+      function saveGoalEdit() {
+        if (!goal || goalBusy) return
+        var objText = String(goalDraft || '').trim()
+        if (!objText) { showGoalError('目标内容不能为空'); return }
+        if (objText.length > 16000) { showGoalError('目标内容过长（上限 16000 字符）'); return }
+        var roundsText = String(goalRounds || '').trim()
+        var roundsNext = Number(roundsText)
+        if (!roundsText || !Number.isInteger(roundsNext) || roundsNext < 1) { showGoalError('最大轮次必须是正整数'); return }
+        if (roundsNext > 100000) { showGoalError('最大轮次过大（上限 100000）'); return }
+        var patch = {}
+        if (objText !== String(goal.objective || '')) patch.objective = objText
+        if (roundsNext !== maxRounds) patch.maxGoalRounds = roundsNext
+        if (!patch.objective && !patch.maxGoalRounds) { setGoalEditing(false); setGoalErr(''); return }
+        runGoal('goal-edit', patch).then(function (ok) {
+          if (!ok || !aliveRef.current) return
+          setGoalEditing(false)
+          if (goalResumeRef.current) {
+            goalResumeRef.current = false
+            runGoal('goal-resume')
+          }
+        })
+      }
+      function toggleGoalMenu() {
+        if (goalBusy) return
+        clearGoalArm()
+        setGoalMenu(function (m) { return m ? '' : 'open' })
+      }
+      function onGoalClear() {
+        if (goalBusy) return
+        if (goalMenu !== 'armed') {
+          setGoalMenu('armed')
+          clearGoalArm()
+          goalArmTimer.current = setTimeout(function () {
+            goalArmTimer.current = null
+            if (aliveRef.current) setGoalMenu(function (m) { return m === 'armed' ? 'open' : m })
+          }, 3500)
+          return
+        }
+        clearGoalArm()
+        setGoalMenu('')
+        runGoal('goal-clear')
+      }
+      function goalEditKeyDown(e) {
+        if (!e) return
+        if (e.key === 'Escape') { e.preventDefault(); cancelEditGoal(); return }
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveGoalEdit() }
+      }
+
+      // 目标带（非编辑态的文字行 + ⋯ 菜单）与编辑态表单。quiet（本轮尚无活动）时仍渲染目标带。
+      var goalBandNode = null
+      var goalErrNode = null
+      var goalMenuNode = null
+      if (goalOn) {
+        var goalEditErr = goalErr ? h('div', { className: 'pd-gb-err', role: 'alert' }, goalMenuIcon('warn'), goalErr) : null
+        if (goalEditing) {
+          goalBandNode = h('div', {
+            className: cx('pd-gb', 'is-' + goalClsKey, 'is-editing'),
+            'data-goal-phase': goalPhaseRaw,
+            'data-goal-activation': goalActivation,
+            'data-goal-action': 'edit'
+          },
+            h('textarea', {
+              className: 'pd-gb-ta',
+              ref: goalTaRef,
+              rows: 2,
+              value: goalDraft,
+              'aria-label': '目标内容',
+              placeholder: '写下这一阶段要达成的目标…',
+              disabled: goalBusy === 'goal-edit',
+              onChange: function (e) { setGoalDraft(e && e.target && typeof e.target.value === 'string' ? e.target.value : '') },
+              onKeyDown: goalEditKeyDown
+            }),
+            h('div', { className: 'pd-gb-editrow' },
+              h('label', null, '最大轮次 ',
+                h('input', {
+                  className: 'pd-gb-num',
+                  ref: goalNumRef,
+                  type: 'number',
+                  min: 1,
+                  max: 100000,
+                  step: 1,
+                  inputMode: 'numeric',
+                  value: goalRounds,
+                  'aria-label': '最大轮次',
+                  disabled: goalBusy === 'goal-edit',
+                  onChange: function (e) { setGoalRounds(e && e.target && e.target.value != null ? String(e.target.value) : '') },
+                  onKeyDown: goalEditKeyDown
+                }),
+                ' 轮'),
+              h('span', { className: 'pd-gb-hint' }, 'Ctrl+Enter 保存 · Esc 取消'),
+              h('span', { className: 'pd-gb-editbtns' },
+                h('button', { type: 'button', className: 'pd-dock-ctl-btn', 'data-goal-action': 'edit-cancel', disabled: !!goalBusy, onClick: cancelEditGoal }, '取消'),
+                h('button', { type: 'button', className: 'pd-dock-ctl-btn is-cont', 'data-goal-action': 'edit-save', disabled: !!goalBusy || !String(goalDraft || '').trim(), onClick: saveGoalEdit }, goalBusy === 'goal-edit' ? '保存中…' : '保存'))),
+            goalEditErr)
+        } else {
+          var goalPrimary = null
+          if (goalBeltPhase === 'active' && goalCanPause) {
+            goalPrimary = h('button', {
+              type: 'button',
+              className: 'pd-dock-ctl-btn is-pause',
+              'data-goal-action': 'pause',
+              title: '暂停目标：保留已有进展和排队消息，之后可点「恢复目标」接着做',
+              disabled: !!goalBusy,
+              onClick: pauseGoal
+            }, '暂停目标')
+          } else if ((goalBeltPhase === 'paused' || goalBeltPhase === 'blocked') && goalCanResume) {
+            goalPrimary = h('button', {
+              type: 'button',
+              className: 'pd-dock-ctl-btn is-cont',
+              'data-goal-action': 'resume',
+              title: goalBeltPhase === 'paused' ? '恢复目标：解除暂停，从断点接着做' : '恢复目标：解除阻塞后继续',
+              disabled: !!goalBusy,
+              onClick: resumeGoal
+            }, '恢复目标')
+          } else if (goalBeltPhase === 'exhausted') {
+            goalPrimary = h('button', {
+              type: 'button',
+              className: 'pd-dock-ctl-btn is-cont',
+              'data-goal-action': 'raise',
+              title: '调高最大轮次并恢复目标',
+              disabled: !!goalBusy,
+              onClick: raiseGoalBudget
+            }, '调高轮次')
+          }
+          goalBandNode = h('div', {
+            className: cx('pd-gb', 'is-' + goalClsKey, goalOpen && 'is-expanded'),
+            'data-goal-phase': goalPhaseRaw,
+            'data-goal-activation': goalActivation,
+            'data-goal-action': 'strip'
+          },
+            goalNebSvg(),
+            h('button', {
+              type: 'button',
+              className: 'pd-gb-textbtn',
+              'aria-expanded': goalOpen ? 'true' : 'false',
+              title: goalText,
+              onClick: function () { setGoalOpen(function (v) { return !v }) }
+            },
+              h('span', { className: 'pd-gb-label' }, goalText),
+              goalChevSvg()),
+            goalWord ? h('span', { className: 'pd-gb-state', title: goalWordTitle }, goalWord) : null,
+            h('span', {
+              className: 'pd-gb-rounds',
+              title: '最大轮次 ' + maxRounds + ' 轮 · 已开始 ' + roundsStarted + ' 轮',
+              'aria-label': '目标轮次：已开始 ' + roundsStarted + ' 轮，预算 ' + maxRounds + ' 轮'
+            },
+              h('b', null, String(roundsStarted)),
+              h('i', null, '/'),
+              String(maxRounds) + ' 轮'),
+            h('span', { className: 'pd-gb-rail', 'aria-hidden': true },
+              roundsStarted > 0 ? h('span', { style: { width: goalRailText } }) : null),
+            h('span', { className: 'pd-gb-act' },
+              goalPrimary,
+              h('button', {
+                type: 'button',
+                className: 'pd-dock-gear pd-gb-more',
+                ref: goalMoreRef,
+                'aria-haspopup': 'menu',
+                'aria-expanded': goalMenu ? 'true' : 'false',
+                'aria-label': '更多目标操作',
+                title: '更多目标操作',
+                disabled: !!goalBusy,
+                onClick: toggleGoalMenu
+              }, goalMoreSvg())))
+          goalErrNode = goalErr ? h('div', { className: 'pd-gb-err', role: 'alert' }, goalMenuIcon('warn'), goalErr) : null
+        }
+        if (goalMenu && !goalEditing) {
+          var armed = goalMenu === 'armed'
+          goalMenuNode = h('div', {
+            className: 'pd-gb-menu',
+            role: 'menu',
+            'aria-label': '更多目标操作',
+            onKeyDown: function (e) {
+              if (e && e.key === 'Escape') { e.preventDefault(); closeGoalMenu(true) }
+            }
+          },
+            h('button', {
+              type: 'button',
+              className: cx('pd-gb-mi', !armed && 'is-focus'),
+              role: 'menuitem',
+              'data-goal-action': 'edit',
+              disabled: !goalCanEdit || !!goalBusy,
+              onClick: function () { closeGoalMenu(false); startEditGoal('text') }
+            }, goalMenuIcon('edit'), '编辑目标…'),
+            h('button', {
+              type: 'button',
+              className: 'pd-gb-mi',
+              role: 'menuitem',
+              'data-goal-action': 'edit-rounds',
+              disabled: !goalCanEdit || !!goalBusy,
+              onClick: function () { closeGoalMenu(false); startEditGoal('rounds') }
+            }, goalMenuIcon('sliders'), '调整最大轮次…'),
+            goalCanClear ? h('div', { className: 'pd-gb-sep', role: 'separator' }) : null,
+            goalCanClear ? (armed
+              ? h('button', {
+                type: 'button',
+                className: 'pd-gb-mi is-danger is-armed',
+                role: 'menuitem',
+                'data-goal-action': 'clear-confirm',
+                disabled: !!goalBusy,
+                onClick: onGoalClear
+              }, goalMenuIcon('trash'), '确认清除目标', h('small', null, '3.5s'))
+              : h('button', {
+                type: 'button',
+                className: 'pd-gb-mi is-danger',
+                role: 'menuitem',
+                'data-goal-action': 'clear',
+                disabled: !!goalBusy,
+                onClick: onGoalClear
+              }, goalMenuIcon('trash'), '清除目标…')) : null)
+        }
+      }
+
+      if (!liveActive) {
+        // 目标在而本轮尚无活动：只渲染目标带与一行安静状态，不挂空进度条顶栏，原生条也不闪现。
+        return h('div', {
+          className: cx('pd-dock', 'is-accent'),
+          ref: dockRef,
+          'data-session': sid,
+          'data-state': '',
+          'data-pd-theme': prefs.theme || 'auto',
+          'data-pd-font-size': prefs.fontSize || 'md',
+          'data-pd-font-weight': prefs.fontWeight || 'auto',
+          'data-collapsed': 'false'
+        },
+          h('div', { className: 'pd-dock-bar', role: 'group', 'aria-label': '会话进度' },
+            goalBandNode,
+            goalErrNode,
+            h('div', { className: 'pd-gb-quiet' }, '本轮尚无活动 —— 目标仍在进行，下一轮开始后这里会接上实况。')),
+          goalMenuNode)
+      }
       var state = liveNormalize(live.state)
       var tone = liveTone(state)
       var toneClass = 'is-' + tone
       var stateText = dockStateText(live, state)
       var percent = state === 'delivered' ? 100 : clampPct(live.percent)
       fxStateRef.current = { state: state, percent: percent, tone: tone, skin: skin0 }
-      var basisText = '实况进展'
-      var basisTitle = '进度来自当前真实会话的本轮实况（待办完成度 / 阶段基数 / 交付物），不读演示数据，不依赖其他插件'
       var details = []
       if (live.todoTotal) details.push('待办 ' + (live.todoDone || 0) + '/' + live.todoTotal)
       if (live.phaseLabel && state === 'running') details.push(live.phaseLabel)
@@ -2623,7 +3321,6 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
         h('span', { className: 'pd-dock-diag-line' }, h('span', { className: 'pd-dock-diag-key' }, '结论'), diag.conclusion || '')
       ) : null
       var complexityChip = prefs.showComplexity !== false ? dockComplexity(live) : null
-      var agentsInfo = prefs.showAgents !== false ? dockAgents(live) : null
       var etaPill = ''
       var etaClock = ''
       var etaTitle = running ? timing.etaTitle : undefined
@@ -2651,7 +3348,13 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
       // 收起 / 展开：像 DSH 原生任务条一样可以收成一条单行摘要；选择记入偏好，刷新页面后保持。
       function applyCollapsed(next) {
         setCollapsed(next)
-        if (next) setSettingsOpen(false)
+        if (next) {
+          setSettingsOpen(false)
+          setGoalMenu('')
+          setGoalEditing(false)
+          setGoalErr('')
+          if (goalArmTimer.current) { clearTimeout(goalArmTimer.current); goalArmTimer.current = null }
+        }
         setPrefs(function (p) { var n = Object.assign({}, p, { collapsed: next }); savePrefs(n); return n })
       }
       function toggleCollapsed() { applyCollapsed(!collapsed) }
@@ -2839,6 +3542,7 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
 
       return h('div', {
         className: cx('pd-dock', toneClass, state === 'running' && 'is-running', collapsed && 'is-collapsed'),
+        ref: dockRef,
         'data-session': sid,
         'data-state': state || '',
         'data-pd-theme': prefs.theme || 'auto',
@@ -2848,6 +3552,8 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
       },
       h('div', { className: 'pd-dock-bar', role: 'group', 'aria-label': '会话进度' },
         skin0 ? h('canvas', { key: 'fx', ref: fxRef, className: 'pd-dock-fx pd-dock-fx-' + skin0, 'aria-hidden': 'true' }) : null,
+        collapsed ? null : goalBandNode,
+        collapsed ? null : goalErrNode,
         h('div', { className: 'pd-dock-top' },
           h('button', {
             type: 'button',
@@ -2860,25 +3566,19 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
             h('span', { className: cx('pd-dock-glyph', toneClass), 'aria-hidden': true }, dockCodeGlyph()),
             h('span', { className: 'pd-dock-title', title: title }, title)
           ),
-          collapsed ? null : h('span', { className: 'pd-dock-basis', title: basisTitle }, basisText),
           !collapsed && complexityChip ? h('span', { className: 'pd-dock-complexity is-' + complexityChip.key, title: complexityChip.title, 'data-complexity': complexityChip.key }, '复杂度 · ' + complexityChip.label) : null,
           h('span', { className: 'pd-dock-meta' },
             h('span', { className: cx('pd-dock-state', toneClass) }, stateText),
-            showHealth ? h('span', {
+            healthSignals.length ? h('span', {
               className: 'pd-dock-health is-' + (health.level || 'good'),
               'data-health': health.level || 'good',
               'data-health-score': health.score == null ? undefined : health.score,
-              title: healthSignals.length
-                ? healthSignals.map(function (s) { return (s.label || '') + (s.detail ? '：' + s.detail : '') }).join('\n')
-                : '本轮未发现异常信号',
+              title: healthSignals.map(function (s) { return (s.label || '') + (s.detail ? '：' + s.detail : '') }).join('\n'),
             },
               h('span', { className: 'pd-dock-health-dot', 'aria-hidden': true }),
-              health.level === 'good' || !healthSignals.length
-                ? '状态良好'
-                : (healthSignals[0].label || '需关注') + (healthSignals.length > 1 ? ' +' + (healthSignals.length - 1) : '')
+              (healthSignals[0].label || '需关注') + (healthSignals.length > 1 ? ' +' + (healthSignals.length - 1) : '')
             ) : null,
-            details.length ? h('span', { className: 'pd-dock-details' }, details.join(' · ')) : null,
-            !collapsed && agentsInfo ? h('span', { className: cx('pd-dock-agents', !agentsInfo.active && 'is-idle'), title: agentsInfo.title, 'data-agents': agentsInfo.total }, agentsInfo.text) : null,
+            details.length ? h('span', { className: 'pd-dock-details', title: details.join(' · ') }, details.join(' · ')) : null,
             !collapsed && etaPill ? h('span', { className: 'pd-dock-eta', title: etaTitle, 'data-eta-clock': etaClock || undefined, 'data-eta-confidence': etaConfidence || undefined }, etaPill) : null,
             h('span', { className: 'pd-dock-actions' },
             ctlErr ? h('span', { className: 'pd-dock-ctl-err', role: 'alert', title: ctlErr }, ctlErr) : null,
@@ -3086,7 +3786,52 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
           )
         ) : null
         )
-      ))
+      ), collapsed ? null : goalMenuNode)
+    }
+
+    // -----------------------------------------------------------------------
+    // 目标带（v1.0 定稿 design/v1.0-goal-belt.css / v1.0-goal-belt-states.html）：内联 SVG 图标。
+    // 目标带是进度胶囊 .pd-dock-bar 的第一行（不是第二张卡片），由 SessionProgressDock 直接渲染；
+    // 数据来自同一份 /live·/stream 的 goal 字段，沿用 /control 的 goal-* 协议，不新增接口。
+    // -----------------------------------------------------------------------
+    function goalNebSvg() {
+      return h('svg', { className: 'pd-gb-neb', viewBox: '0 0 18 18', 'aria-hidden': true },
+        h('circle', { cx: 9, cy: 9, r: 2.2 }),
+        h('circle', { cx: 9, cy: 2.8, r: 1.35 }),
+        h('circle', { cx: 14.4, cy: 5.9, r: 1.25 }),
+        h('circle', { cx: 14.4, cy: 12.1, r: 1.35 }),
+        h('circle', { cx: 9, cy: 15.2, r: 1.2 }),
+        h('circle', { cx: 3.6, cy: 12.1, r: 1.3 }),
+        h('circle', { cx: 3.6, cy: 5.9, r: 1.25 }))
+    }
+
+    function goalChevSvg() {
+      return h('svg', { className: 'pd-gb-chev', viewBox: '0 0 12 12', 'aria-hidden': true },
+        h('path', { d: 'M2.2 4.4 6 8.2l3.8-3.8', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }))
+    }
+
+    function goalMoreSvg() {
+      return h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': true },
+        h('circle', { cx: 5, cy: 12, r: 1.7 }), h('circle', { cx: 12, cy: 12, r: 1.7 }), h('circle', { cx: 19, cy: 12, r: 1.7 }))
+    }
+
+    // 菜单项图标：edit 铅笔 / sliders 滑杆 / trash 垃圾桶 / warn 警示三角。
+    function goalMenuIcon(name) {
+      if (name === 'edit') {
+        return h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+          h('path', { d: 'M12 20h9' }), h('path', { d: 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z' }))
+      }
+      if (name === 'sliders') {
+        return h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', 'aria-hidden': true },
+          h('line', { x1: 4, y1: 8, x2: 20, y2: 8 }), h('line', { x1: 4, y1: 16, x2: 20, y2: 16 }),
+          h('circle', { cx: 9, cy: 8, r: 2.2, fill: 'var(--pd-card, #0c1526)' }), h('circle', { cx: 15, cy: 16, r: 2.2, fill: 'var(--pd-card, #0c1526)' }))
+      }
+      if (name === 'trash') {
+        return h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+          h('path', { d: 'M3 6h18' }), h('path', { d: 'M8 6V4h8v2' }), h('path', { d: 'M6 6l1 14h10l1-14' }), h('path', { d: 'M10 11v6M14 11v6' }))
+      }
+      return h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+        h('path', { d: 'M12 3 2 21h20L12 3Z' }), h('line', { x1: 12, y1: 10, x2: 12, y2: 15 }), h('circle', { cx: 12, cy: 18, r: 0.7, fill: 'currentColor' }))
     }
 
     // -----------------------------------------------------------------------
@@ -3158,6 +3903,7 @@ html[data-dsh-progress-owns-todos="1"] [data-testid="todo-panel"]{display:none !
         } catch (e) {
           console.error('[dsh-session-progress] 进度条注册失败', e)
         }
+
       }
     }
   }

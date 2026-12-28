@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>DSH Session Progress · v0.9 目标带重做设计稿</title>
+<link rel="stylesheet" href="v0.9-goal.css">
+</head>
+<body>
+<div class="board" id="board">
+
+  <header class="bh">
+    <div class="bh-top">
+      <span class="brand"><i></i>DSH SESSION PROGRESS<em>· 目标重做 · 设计稿</em></span>
+      <span class="doc">v0.9&nbsp;&nbsp;·&nbsp;&nbsp;2026-12-28</span>
+    </div>
+    <h1>把目标放回插件里</h1>
+    <p class="lead">上一版把接管来的「进行中的目标」做成了<b>第二张卡片</b>，叠在进度插件上方：两张外框、两套内边距、两处轮次数字、两行加粗长文。新版不再有「目标条」这个独立组件——目标变成插件卡片顶部的一条全宽<em>目标带</em>：同框、同色、同一条发丝线，一行说清目标，一个动作管状态。</p>
+  </header>
+
+  <!-- ================= 旧 ================= -->
+  <section class="sec">
+    <div class="sec-h"><h2>旧版：叠在插件头上的第二张卡</h2><span class="tag old">反例</span></div>
+    <div class="split">
+      <div class="stage">
+        <div class="stage-cap">旧版实况重绘 · 912px 宽 · ink 暗色主题</div>
+        <div class="old-card">
+          <span class="old-ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="5.6"/><circle cx="8" cy="8" r="2.1"/></svg></span>
+          <div class="old-main">
+            <div class="old-head">
+              <span class="old-kicker">进行中的目标</span>
+              <span class="old-phase">进行中</span>
+              <span class="old-rounds">轮次 0 / 256</span>
+            </div>
+            <p class="old-text">依据 Modbus RTU / RS485 官方规范完成只读采集终端的重新设计：旧设计全部作废，产出 5 版可比较的完整页面设计图（含波特率、从站地址、寄存器地址等设置的合理位置），经所有者审核后再按定稿实现并持续整到稳定可靠。</p>
+            <div class="old-meter"><span class="old-track"></span><span class="old-note">已开始 0 轮 · 预算 256 轮</span></div>
+          </div>
+          <div class="old-actions">
+            <span><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.6 3.2 12.8 6.4M3 13l.6-3.1L11 2.5a1.2 1.2 0 0 1 1.7 0l.8.8a1.2 1.2 0 0 1 0 1.7L6.1 12.4 3 13Z"/></svg></span>
+            <span><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5.4 3.6v8.8M10.6 3.6v8.8"/></svg></span>
+            <span><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.4h10M6.3 4.4V3h3.4v1.4M4.4 4.4l.6 8.1h6l.6-8.1M6.7 6.6v3.8M9.3 6.6v3.8"/></svg></span>
+          </div>
+        </div>
+
+        <div class="dock">
+          <div class="dock-bar">
+            <div class="dock-top">
+              <button class="dock-summary">
+                <span class="dock-glyph"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.4 4.4 1.8 8l3.6 3.6M10.6 4.4 14.2 8l-3.6 3.6M9 3.2 7 12.8"/></svg></span>
+                <span class="dock-title">Modbus RTU 终端重构与真机验证</span>
+              </button>
+              <span class="dock-complexity">复杂度 · 中等</span>
+              <div class="dock-meta">
+                <span class="dock-state">进行中</span>
+                <span class="dock-details">需求分析中 · 第 12 轮</span>
+                <span class="dock-eta">已超出估算用时，即将完成</span>
+                <span class="dock-actions"><span class="ctl is-warn">暂停</span><span class="ctl is-err">终止</span></span>
+                <span class="dock-pct">10%</span>
+                <span class="dock-ico"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="7.5" height="8" rx="1.6"/><path d="M11 3.5H4.6A1.6 1.6 0 0 0 3 5.1V11"/></svg></span>
+                <span class="dock-ico"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="2.1"/><path d="M8 1.9v1.5M8 12.6v1.5M1.9 8h1.5M12.6 8h1.5M3.7 3.7l1 1M11.3 11.3l1 1M12.3 3.7l-1 1M4.7 11.3l-1 1"/></svg></span>
+                <span class="dock-ico"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m4 9.5 4-4 4 4"/></svg></span>
+              </div>
+            </div>
+            <div class="dock-track"><span class="dock-fill" style="width:10%"></span></div>
+            <div class="dock-body">
+              <div class="agent">
+                <div class="agent-top"><span class="agent-name">首席技术官（CTO）</span><span class="agent-say">编码实现中 · 40%</span></div>
+                <div class="agent-track"><span class="agent-fill" style="width:40%"></span></div>
+              </div>
+              <div class="dock-foot">
+                <div class="dock-stages">
+                  <span class="stage-i is-current"><span class="stage-dot">1</span>开始处理</span>
+                  <span class="stage-i"><span class="stage-dot">2</span>完成回复</span>
+                </div>
+                <span class="dock-foot-note">正在进行 · 已用 17 分 14 秒</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <ol class="notes old-n">
+        <li><span class="n">01</span><div><h4>第二张卡片</h4><p>独立外框、圆角与投影叠在进度插件上方，两张卡片之间只隔一条缝。用户看到的不是「一个插件」，而是「一个目标条 + 一个进度条」两套 UI。</p></div></li>
+        <li><span class="n">02</span><div><h4>恒定的空标题</h4><p>「进行中的目标」四个字不随状态变化，是刚从进度条顶栏删掉的 kicker 又回来了。</p></div></li>
+        <li><span class="n">03</span><div><h4>轮次说两遍</h4><p>顶栏「轮次 0 / 256」，底部「已开始 0 轮 · 预算 256 轮」：同一条信息占两行。</p></div></li>
+        <li><span class="n">04</span><div><h4>正文喧宾夺主</h4><p>13px 加粗、两行、行高 1.55 的目标长文吃掉卡片一半高度，比下面所有状态与控制都抢眼。</p></div></li>
+        <li><span class="n">05</span><div><h4>动作没有标签</h4><p>编辑 / 暂停 / 清除三枚图标等权排列，不可撤销的清除与编辑长得一样、离得一样近。</p></div></li>
+        <li><span class="n">06</span><div><h4>两条进度线各说各话</h4><p>几乎看不见的 3px 空轨与下方插件自己的 4px 进度轨重复，用户无法一眼分清「轮次进度」与「本轮进度」。</p></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ================= 新 ================= -->
+  <section class="sec">
+    <div class="sec-h"><h2>新版：目标带并入同一张卡片</h2><span class="tag new">推荐方案</span></div>
+    <div class="split">
+      <div class="stage">
+        <div class="stage-cap">新版实况重绘 · 912px 宽 · ink 暗色主题 · 同一份真实数据</div>
+        <div class="dock">
+          <div class="dock-bar">
+            <div class="goal-strip">
+              <span class="goal-ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="5.3"/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/></svg></span>
+              <button class="goal-text">依据 Modbus RTU / RS485 官方规范完成只读采集终端的重新设计：旧设计全部作废，产出 5 版可比较的完整页面设计图（含波特率、从站地址、寄存器地址等设置的合理位置），经所有者审核后再按定稿实现并持续整到稳定可靠。</button>
+              <button class="goal-toggle" aria-label="展开完整目标"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3 4.5 3 3 3-3"/></svg></button>
+              <span class="goal-rounds"><span class="goal-track"><span class="goal-fill" style="width:0%"></span></span><span class="goal-count">0 / 256</span></span>
+              <button class="goal-do">暂停</button>
+              <span class="goal-more-wrap"><button class="goal-more" aria-label="目标操作"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.2" cy="8" r="1.35"/><circle cx="8" cy="8" r="1.35"/><circle cx="12.8" cy="8" r="1.35"/></svg></button></span>
+            </div>
+            <div class="dock-top">
+              <button class="dock-summary">
+                <span class="dock-glyph"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.4 4.4 1.8 8l3.6 3.6M10.6 4.4 14.2 8l-3.6 3.6M9 3.2 7 12.8"/></svg></span>
+                <span class="dock-title">Modbus RTU 终端重构与真机验证</span>
+              </button>
+              <span class="dock-complexity">复杂度 · 中等</span>
+              <div class="dock-meta">
+                <span class="dock-state">进行中</span>
+                <span class="dock-details">需求分析中 · 第 12 轮</span>
+                <span class="dock-eta">已超出估算用时，即将完成</span>
+                <span class="dock-actions"><span class="ctl is-warn">暂停</span><span class="ctl is-err">终止</span></span>
+                <span class="dock-pct">10%</span>
+                <span class="dock-ico"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="7.5" height="8" rx="1.6"/><path d="M11 3.5H4.6A1.6 1.6 0 0 0 3 5.1V11"/></svg></span>
+                <span class="dock-ico"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="2.1"/><path d="M8 1.9v1.5M8 12.6v1.5M1.9 8h1.5M12.6 8h1.5M3.7 3.7l1 1M11.3 11.3l1 1M12.3 3.7l-1 1M4.7 11.3l-1 1"/></svg></span>
+                <span class="dock-ico"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m4 9.5 4-4 4 4"/></svg></span>
+              </div>
+            </div>
+            <div class="dock-track"><span class="dock-fill" style="width:10%"></span></div>
+            <div class="dock-body">
+              <div class="agent">
+                <div class="agent-top"><span class="agent-name">首席技术官（CTO）</span><span class="agent-say">编码实现中 · 40%</span></div>
+                <div class="agent-track"><span class="agent-fill" style="width:40%"></span></div>
+              </div>
+              <div class="dock-foot">
+                <div class="dock-stages">
+                  <span class="stage-i is-current"><span class="stage-dot">1</span>开始处理</span>
+                  <span class="stage-i"><span class="stage-dot">2</span>完成回复</span>
+                </div>
+                <span class="dock-foot-note">正在进行 · 已用 17 分 14 秒</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <ol class="notes new-n">
+        <li><span class="n">A</span><div><h4>同一张卡</h4><p>目标带是卡片顶部一条全宽色带：负边距贴到卡片边框，沿用同一个 14px 圆角与外框，<b>没有独立边框、圆角和投影</b>；下缘只留一条发丝线把它和顶栏分开。</p></div></li>
+        <li><span class="n">B</span><div><h4>一行目标</h4><p>13px / 500、单行省略。点文字或箭头整段展开（多行换行，不截断），再点收起；展开状态不因轮次刷新而重置。</p></div></li>
+        <li><span class="n">C</span><div><h4>轮次只说一次</h4><p>「0 / 256」+ 56px 细轨，等宽数字；「已开始 0 轮 · 预算 256 轮」只进 <code>title</code> 提示，不再占第二行。</p></div></li>
+        <li><span class="n">D</span><div><h4>动作分级</h4><p>常规只露「暂停」与 <code>⋯</code>。编辑、调整最大轮次、清除都收进菜单；清除是分隔线下的红色项，并保留 3.5 秒二次确认。</p></div></li>
+        <li><span class="n">E</span><div><h4>状态即形态</h4><p>暂停 / 受阻 / 轮次耗尽时色带换成琥珀或红、在文字前写清状态并给主按钮；正常时不出现任何状态词与胶囊。其余状态见状态图。</p></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ================= 规格 ================= -->
+  <section class="sec">
+    <div class="sec-h"><h2>规格与行为</h2></div>
+    <div class="cols">
+      <div class="panel">
+        <h3>尺寸与取值（14px 基准 · ink 主题 · 全部来自现有 token）</h3>
+        <table class="spec">
+          <thead><tr><th>部位</th><th>取值</th></tr></thead>
+          <tbody>
+            <tr><td>目标带</td><td><span class="v">padding 8px 15px</span> · <span class="v">min-height 38px</span> · 顶部圆角 <span class="v">13px</span>（卡片 14px − 1px 边框）· 负边距 <span class="v">-11px -15px 10px</span><small>下缘 1px 发丝线；与顶栏之间只隔这条线</small></td></tr>
+            <tr><td>色带底色</td><td><span class="v">rgba(accent .075)</span> 进行中 · <span class="v">rgba(warn .085)</span> 暂停 · <span class="v">rgba(err .09)</span> 受阻/耗尽 · <span class="v">rgba(text .035)</span> 空闲<small>全部写成 <code>color-mix(in srgb, var(--pd-*) X%, transparent)</code>，11 套主题自动跟随</small></td></tr>
+            <tr><td>目标图标</td><td><span class="v">16px</span> 线性十字准星 · 颜色随状态（accent / warn / err / text-3）<small>不再用 24px 圆角方块衬底，避免卡片里再套卡片</small></td></tr>
+            <tr><td>目标文字</td><td><span class="v">13px / 500 / 1.55</span>（<code>--pd-fs-md</code>）· 单行省略 · 展开后整段换行<small>不再加粗到 650，不抢 14px 的任务标题</small></td></tr>
+            <tr><td>状态词</td><td><span class="v">11.5px / 650</span> 只出现在异常态：「已暂停 · 待恢复」「受到阻塞 · 原因」「轮次预算用尽」</td></tr>
+            <tr><td>轮次</td><td><span class="v">11px</span> 等宽数字 <span class="v">0 / 256</span> · 细轨 <span class="v">56 × 3px</span> · 填充比例 = <code>roundsStarted / maxGoalRounds</code></td></tr>
+            <tr><td>状态按钮</td><td><span class="v">height 24px · radius 8px · padding 0 10px</span> · 暂停 = 描边中性 · 恢复 / 调高轮次 = accent 实底</td></tr>
+            <tr><td>更多菜单</td><td><span class="v">min-width 184px · radius 10px · padding 5px</span> · 行高 30px · 危险项仅「清除目标…」</td></tr>
+            <tr><td>编辑态</td><td>色带原位展开：<span class="v">textarea min-height 58px</span> + 最大轮次输入 <span class="v">64 × 24px</span> + 取消 / 保存 · 底部提示「Ctrl+Enter 保存 · Esc 取消」</td></tr>
+            <tr><td>响应式</td><td><span class="v">≤820px</span> 轮次与按钮换到第二行并左对齐 · <span class="v">≤560px</span> 隐藏 56px 细轨，保留 <span class="v">0 / 256</span> · <span class="v">≤380px</span> 隐藏复杂度（同现有）</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="panel">
+        <h3>行为规则</h3>
+        <ul class="beh">
+          <li><div><b>组件合并，而非叠加</b><span>删除独立的 <code>SessionGoalDock</code> 槽位注册与 <code>.pd-goal-bar</code> 外框；目标带由 <code>SessionProgressDock</code> 渲染。接管标记仍按现有引用计数设置，多实例、卸载、切换主题都安全。</span></div></li>
+          <li><div><b>目标在、本轮暂无活动时也在</b><span>只要存在未完成目标，卡片就渲染（目标带 + 一行「本轮尚无活动」），原生目标条因此不会闪现；暂停 / 恢复入口不会消失，样式也不再两张皮。</span></div></li>
+          <li><div><b>收起进度条</b><span>目标带一并收起，顶栏保持单行；原生条继续隐藏，展开即恢复目标带。不带目标的会话行为完全不变。</span></div></li>
+          <li><div><b>展开与编辑</b><span>点文字或箭头切换整段展开；菜单「编辑目标…」在原位进入编辑态，「调整最大轮次…」直接聚焦最大轮次输入。只提交改动字段，<code>Ctrl+Enter</code> 保存、<code>Esc</code> 取消，失败在原位显示服务端 message 并保留输入。</span></div></li>
+          <li><div><b>清除</b><span>只在菜单里出现（红色，分隔线之下）。点击后该项变为「确认清除目标」并在 3.5 秒后还原；键盘焦点留在菜单内，<code>Esc</code> 关闭菜单。</span></div></li>
+          <li><div><b>无新功能</b><span>四个动作、轮次预算、阻塞原因、阶段判定沿用现有 <code>/control</code> 的 <code>goal-*</code> 协议与 <code>canPause / canResume / canEdit / canClear</code>；本次只改形态与信息层级。</span></div></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <div class="foot">
+    <span>V0.9 设计稿 · 目标带并入进度卡片</span>
+    <span>状态全图：<b>v0.9-goal-states.png</b></span>
+  </div>
+</div>
+<script>document.documentElement.setAttribute('data-h', String(document.getElementById('board').getBoundingClientRect().height));</script>
+</body>
+</html>

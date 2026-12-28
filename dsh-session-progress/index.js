@@ -26,8 +26,10 @@ const STREAM_TICK_MS = 1000;
 /** 流式推送的内容指纹：忽略随时间自然漂移的 ETA 秒数，只保留真实变化，避免每秒无意义重发。 */
 function streamFingerprint(payload) {
   const live = payload && payload.live ? payload.live : null;
+  const goal = payload && payload.goal ? payload.goal : null;
   return JSON.stringify({
     t: payload ? payload.title : '',
+    g: goal ? [goal.id, goal.revision, goal.phase, goal.activation, goal.objective, goal.maxGoalRounds, goal.roundsStarted, goal.exhausted, goal.blockedReason ? goal.blockedReason.code : ''] : null,
     l: live ? [
       live.state, live.percent, live.phase, live.turnNo, live.toolCalls, live.steps, live.lastActivityAt,
       live.endKind, live.endError, live.health ? live.health.level : '',
@@ -50,7 +52,11 @@ function sendJson(res, status, payload) {
   if (res.writableEnded) return;
   const body = JSON.stringify(payload);
   if (typeof res.writeHead === 'function') {
-    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.writeHead(status, {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    });
   }
   res.end(body);
 }
@@ -124,6 +130,21 @@ export function createHub(ctx) {
   const eventCache = new Map();
   const sessionFileCache = new Map();
   const warming = new Set();
+  // 有界缓存：长跑或多会话场景下，解压后的事件数组不能无限堆积在内存里。
+  // 命中时把条目移到末尾（Map 保持插入顺序），超出上限时从最旧条目开始淘汰。
+  const MAX_EVENT_SESSIONS = 24;
+  const MAX_ACTIVITY_SESSIONS = 64;
+  const MAX_SESSION_FILE_ENTRIES = 500;
+  function cacheSet(map, key, value, max) {
+    if (map.has(key)) map.delete(key);
+    map.set(key, value);
+    while (map.size > max) {
+      const oldest = map.keys().next().value;
+      if (oldest === undefined) break;
+      map.delete(oldest);
+    }
+    return value;
+  }
 
   function sessionsRoot() {
     return join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'sessions');
@@ -132,7 +153,10 @@ export function createHub(ctx) {
   function findSessionFile(sid) {
     if (typeof sid !== 'string' || !/^[A-Za-z0-9_-]{4,80}$/.test(sid)) return '';
     const cached = sessionFileCache.get(sid);
-    if (cached && existsSync(cached)) return cached;
+    if (cached && existsSync(cached)) {
+      cacheSet(sessionFileCache, sid, cached, MAX_SESSION_FILE_ENTRIES);
+      return cached;
+    }
     const root = sessionsRoot();
     let dirs = [];
     try {
@@ -140,7 +164,7 @@ export function createHub(ctx) {
     } catch { return ''; }
     for (const dir of dirs) {
       const p = join(root, dir, sid, 'session.v4.jsonl.zstd');
-      if (existsSync(p)) { sessionFileCache.set(sid, p); return p; }
+      if (existsSync(p)) { cacheSet(sessionFileCache, sid, p, MAX_SESSION_FILE_ENTRIES); return p; }
     }
     return '';
   }
@@ -151,7 +175,10 @@ export function createHub(ctx) {
     let st;
     try { st = statSync(file); } catch { return null; }
     const cached = eventCache.get(sid);
-    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) return cached.events;
+    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+      cacheSet(eventCache, sid, cached, MAX_EVENT_SESSIONS);
+      return cached.events;
+    }
     let text;
     try { text = zlib.zstdDecompressSync(readFileSync(file)).toString('utf8'); } catch { return null; }
     const events = [];
@@ -162,7 +189,7 @@ export function createHub(ctx) {
         if (ev && typeof ev === 'object') events.push(ev);
       } catch { /* 忽略损坏行，真实日志尾部可能不完整 */ }
     }
-    eventCache.set(sid, { mtimeMs: st.mtimeMs, size: st.size, events });
+    cacheSet(eventCache, sid, { mtimeMs: st.mtimeMs, size: st.size, events }, MAX_EVENT_SESSIONS);
     return events;
   }
 
@@ -170,9 +197,12 @@ export function createHub(ctx) {
     const events = readPersistedEvents(sid);
     if (!events) return null;
     const cached = activityCache.get(sid);
-    if (cached && cached.events === events) return cached.activity;
+    if (cached && cached.events === events) {
+      cacheSet(activityCache, sid, cached, MAX_ACTIVITY_SESSIONS);
+      return cached.activity;
+    }
     const activity = summarizeActivity(events);
-    activityCache.set(sid, { events, activity });
+    cacheSet(activityCache, sid, { events, activity }, MAX_ACTIVITY_SESSIONS);
     return activity;
   }
 
@@ -217,7 +247,7 @@ export function createHub(ctx) {
           if (!agent || agent.status !== 'running') activity = asRestartInterrupted(activity);
         }
         activity = withTiming(activity, Date.now());
-        activityCache.set(sid, { live: true, events, activity });
+        cacheSet(activityCache, sid, { live: true, events, activity }, MAX_ACTIVITY_SESSIONS);
         return activity;
       }
       const persisted = readPersistedActivity(sid);
@@ -490,7 +520,8 @@ export function registerRoutes(ctx, hub) {
         if (!sid) return sendJson(res, 400, { ok: false, message: '缺少 sessionId' });
         const live = await hub.liveWithAgents(sid);
         const title = (live && live.title) || '';
-        sendJson(res, 200, { ok: true, sessionId: sid, title, live: live || null, control: control.describe(sid, live) });
+        const goal = control.goalOfSession(sid);
+        sendJson(res, 200, { ok: true, sessionId: sid, title, live: live || null, goal: goal || null, control: control.describe(sid, live) });
       });
 
       // 第 N 轮结束提示条：返回第 turn 轮自己的实况摘要（与该轮结束时的口径一致，不受后续轮次影响）。
@@ -501,9 +532,10 @@ export function registerRoutes(ctx, hub) {
         const turn = Number(queryParam(req, 'turn'));
         if (!Number.isInteger(turn) || turn <= 0) return sendJson(res, 400, { ok: false, message: 'turn 必须是正整数' });
         const result = await hub.turnSummary(sid, turn);
-        let currentState = null;
-        try { const cur = hub.readActivity(sid); currentState = cur && cur.state ? cur.state : null; } catch { currentState = null; }
-        result.control = control.describe(sid, result && result.summary ? result.summary : null, currentState);
+        // 只按「这一轮自己的状态」给出继续能力；会话此刻是否在跑由客户端用实时快照判断。
+        // 把拉取瞬间的 currentState 烘进响应会留下陈旧值：拉取时还在跑 → canContinue=false，
+        // 之后实时快照变成 failed/ended 也不会重算，导致失败轮次的「继续」按钮永远不出现。
+        result.control = control.describe(sid, result && result.summary ? result.summary : null);
         sendJson(res, 200, result);
       });
 
@@ -511,13 +543,14 @@ export function registerRoutes(ctx, hub) {
       route('/control', async (req, res, peer) => {
         if (req.method !== 'POST') return sendJson(res, 405, { ok: false, message: '仅支持 POST' });
         if (!isOwnerPeer(peer)) return sendJson(res, 403, { ok: false, code: 'forbidden', message: '只有本机会话所有者可以控制会话' });
-        const raw = await readJsonBody(req, 4096);
-        if (raw.tooLarge) return sendJson(res, 413, { ok: false, code: 'body-too-large', message: '请求体过大（上限 4096 字节）' });
+        const raw = await readJsonBody(req, 65536);
+        if (raw.tooLarge) return sendJson(res, 413, { ok: false, code: 'body-too-large', message: '请求体过大（上限 65536 字节）' });
         if (raw.badJson) return sendJson(res, 400, { ok: false, code: 'bad-json', message: '请求体不是合法 JSON' });
         const body = raw.value && typeof raw.value === 'object' ? raw.value : {};
         const result = await control.handle(
           typeof body.sessionId === 'string' ? body.sessionId : '',
           typeof body.action === 'string' ? body.action : '',
+          body,
         );
         const status = Number.isInteger(result.status) ? result.status : (result.ok ? 200 : 500);
         const payload = { ...result };
@@ -535,12 +568,15 @@ export function registerRoutes(ctx, hub) {
         if (typeof res.writeHead !== 'function' || typeof res.write !== 'function') {
           return sendJson(res, 501, { ok: false, message: '当前环境不支持流式响应' });
         }
-        res.writeHead(200, {
-          'content-type': 'text/event-stream; charset=utf-8',
-          'cache-control': 'no-cache, no-transform',
-          'connection': 'keep-alive',
-          'x-accel-buffering': 'no',
-        });
+        try {
+          res.writeHead(200, {
+            'content-type': 'text/event-stream; charset=utf-8',
+            'cache-control': 'no-cache, no-transform',
+            'connection': 'keep-alive',
+            'x-accel-buffering': 'no',
+            'x-content-type-options': 'nosniff',
+          });
+        } catch { return; }
         let closed = false;
         let timer = null;
         let busy = false;
@@ -564,7 +600,8 @@ export function registerRoutes(ctx, hub) {
           Promise.resolve(hub.liveWithAgents(sid)).then(async (live) => {
             if (closed) return;
             const title = (live && live.title) || '';
-            const payload = { ok: true, sessionId: sid, title, live: live || null, control: control.describe(sid, live) };
+            const goal = control.goalOfSession(sid);
+            const payload = { ok: true, sessionId: sid, title, live: live || null, goal: goal || null, control: control.describe(sid, live) };
             const fp = streamFingerprint(payload);
             const now = Date.now();
             if (force || fp !== lastKey || now - lastSentAt >= 10000) {

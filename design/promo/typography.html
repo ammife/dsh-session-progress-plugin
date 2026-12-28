@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1600, initial-scale=1">
+  <title>DSH 会话进度 · 副标签字体设计提案</title>
+  <link rel="stylesheet" href="typography.css">
+</head>
+<body>
+  <div class="sheet">
+
+    <header class="nav">
+      <div class="brand">
+        <img src="../../dsh-session-progress/icon.svg" alt="">
+        <span class="brand-name">DSH 会话进度</span>
+        <span class="brand-divider"></span>
+        <span class="brand-tag">字体系统提案 · v0.6.5</span>
+      </div>
+      <div class="nav-right">DESIGN PROPOSAL <b>01</b> / 11 THEMES</div>
+    </header>
+
+    <section class="intro">
+      <div class="kicker"><span></span>TYPEFACE PROPOSAL / ONE MICRO-TYPE SCALE</div>
+      <h1>两枚小字，<br><em>一套标尺。</em></h1>
+      <p>「实况进展」与「复杂度」是同一层语境标签。让它们退出主题展示字体，和状态、时间、按钮共用一套 UI 无衬线。主题的个性，留在配色、圆点与动效里。</p>
+    </section>
+
+    <aside class="ladder" aria-label="字体层级示意">
+      <div class="ladder-head"><span>TYPE LADDER</span><span>14px BASE / 1.00×</span></div>
+      <div class="l-row">
+        <div class="l-name">标题</div>
+        <div class="l-sample serif l-title-sample">会话进度</div>
+        <div class="l-use">主题展示字体保留</div>
+        <div class="l-size">1.00×</div>
+      </div>
+      <div class="l-row">
+        <div class="l-name">状态 · 时间</div>
+        <div class="l-sample l-meta-sample">运行中 · 12:48</div>
+        <div class="l-use">UI SANS · 400–500</div>
+        <div class="l-size">.86×</div>
+      </div>
+      <div class="l-row l-row-current">
+        <div class="l-name">实况进展 / 复杂度</div>
+        <div class="l-sample l-context-sample">实况进展　复杂度 · 复杂</div>
+        <div class="l-use">UI SANS · 500</div>
+        <div class="l-size">.80×</div>
+      </div>
+      <div class="ladder-note"><i></i>提案仅新增一枚副标尺 token，所有主题共用。</div>
+    </aside>
+
+    <section class="specimen">
+      <div class="dockproof">
+        <div class="proof-cap"><span>DOCK CONTEXT / 1.8× CLOSE-UP</span><span class="scale-note">示意放大 · 以展示字体主题为例</span></div>
+
+        <div class="dockproof-body">
+          <div class="proof-item proof-before">
+            <div class="proof-meta"><span class="tag">BEFORE · 旧</span><span class="desc">展示字体 10.5px / .11em + 无衬线 11px / .04em</span></div>
+            <div class="mock old">
+              <img class="mock-icon" src="../../dsh-session-progress/icon.svg" alt="">
+              <span class="mock-title serif">会话进度</span>
+              <span class="mock-basis serif italic">实况进展</span>
+              <span class="mock-complexity">复杂度 · 复杂</span>
+              <span class="mock-grow"></span>
+              <span class="mock-state"><i></i>运行中</span>
+              <span class="mock-time">12:48</span>
+              <span class="mock-pct serif">72%</span>
+            </div>
+          </div>
+
+          <div class="proof-item proof-after">
+            <div class="proof-meta"><span class="tag after-tag">AFTER · 提案</span><span class="desc after-desc">两枚标签同为 UI SANS · 11.2px / 500</span></div>
+            <div class="mock new">
+              <img class="mock-icon" src="../../dsh-session-progress/icon.svg" alt="">
+              <span class="mock-title serif">会话进度</span>
+              <span class="mock-pair">
+                <span class="mock-basis">实况进展</span>
+                <span class="mock-complexity">复杂度 · 复杂</span>
+              </span>
+              <span class="mock-grow"></span>
+              <span class="mock-state"><i></i>运行中</span>
+              <span class="mock-time">12:48</span>
+              <span class="mock-pct serif">72%</span>
+            </div>
+          </div>
+
+          <div class="tokens">
+            <span>FONT <b>UI SANS</b></span>
+            <span>SIZE <b>11.2px</b></span>
+            <span>WEIGHT <b>500</b></span>
+            <span>LH <b>1.5</b></span>
+            <span>LS <b>.04em</b></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="rulepanel">
+        <div class="proof-cap">THE RULE / 提案规则</div>
+        <h2>不改主题，让副标签归位。</h2>
+        <p>「实况进展」与「复杂度」同属一层副标签。此前 11 套主题里，字族、字号、斜体各写各的；提案把它们收回同一套 UI 无衬线，让主题只通过颜色表达。</p>
+
+        <dl class="spec">
+          <div>
+            <dt>FAMILY</dt>
+            <dd>统一 <b>UI 无衬线</b>；展示字体只留给标题、百分比与装饰。</dd>
+          </div>
+          <div>
+            <dt>SIZE</dt>
+            <dd><b>0.80× 基准字号</b> · 14px → 11.2px；随全局字号 0.9 / 1.0 / 1.12 缩放。</dd>
+          </div>
+          <div>
+            <dt>WEIGHT</dt>
+            <dd>两枚同为 <b>500</b>；复杂 / 偏高仅换强调色，不改大小与字重。</dd>
+          </div>
+          <div>
+            <dt>RHYTHM</dt>
+            <dd>行高 <b>1.5</b> · 字距 <b>.04em</b> · 无斜体、无 per-theme 字号。</dd>
+          </div>
+        </dl>
+
+        <div class="rule-note"><i></i>覆盖 11 / 11 套主题 · 保留主题色、圆点、发丝线与动效</div>
+      </div>
+    </section>
+
+    <section class="themes-head">
+      <div class="themes-title">
+        <div class="kicker kicker-small"><span></span>THEME-BY-THEME / PROPOSED</div>
+        <h2>11 套主题，<span>逐一套用。</span></h2>
+      </div>
+      <div class="legend">
+        <span class="legend-chip">画面：提案 SANS 500</span>
+        <span class="legend-note">右侧小字：该主题旧规则</span>
+      </div>
+    </section>
+
+    <section class="theme-grid">
+      <!-- left column: 01–06 -->
+      <article class="theme-row th-follow">
+        <div class="th-name"><div class="th-title"><i></i>跟随 DSH</div><div class="th-key">FOLLOW</div></div>
+        <div class="ctx"><span class="ctx-basis">实况进展</span><span class="ctx-complexity">复杂度 · 复杂</span></div>
+        <div class="old">旧 · 基线 SANS 11px</div>
+      </article>
+
+      <article class="theme-row th-aurora">
+        <div class="th-name"><div class="th-title"><i></i>极光流</div><div class="th-key">AURORA</div></div>
+        <div class="ctx"><span class="ctx-basis">实况进展</span><span class="ctx-complexity">复杂度 · 复杂</span></div>
+        <div class="old">旧 · SANS 11px / .045em</div>
+      </article>
+
+      <article class="theme-row th-matrix is-matrix">
+        <div class="th-name"><div class="th-title"><i></i>点阵星云</div><div class="th-key">MATRIX</div></div>
+        <div class="ctx"><span class="ctx-basis">实况进展</span><span class="ctx-complexity">复杂度 · 复杂</span></div>
+        <div class="old">旧 · 2xs 10.5px + 点阵圆点</div>
+      </article>
+
+      <article class="theme-row th-chrome">
+        <div class="th-name"><div class="th-title"><i></i>液态金属</div><div class="th-key">CHROME</div></div>
+        <div class="ctx"><span class="ctx-basis">实况进展</span><span class="ctx-complexity">复杂度 · 复杂</span></div>
+        <div class="old">旧 · SANS 11px / .05em</div>
+      </article>
+
+      <article class="theme-row th-eclipse">
+        <div class="th-name"><div class="th-title"><i></i>日蚀</div><div class="th-key">ECLIPSE</div></div>
+        <div class="ctx"><span class="ctx-basis">实况进展</span><span class="ctx-complexity">复杂度 · 复杂</span></div>
+        <div class="old">旧 · 衬线 10.5px / .11em</div>
+      </article>
+
+      <article class="theme-row th-abyss">
+        <div class="th-name"><div class="th-title"><i></i>深海</div><div class="th-key">ABYSS</div></div>
+        <div class="ctx"><span class="ctx-basis">实况进展</span><span class="ctx-complexity">复杂度 · 复杂</span></div>
+        <div class="old">旧 · 展示体 10.5px / .12em</div>
+      </article>
+
+      <!-- right column: 07–11 + summary -->
+      <article class="theme-row th-velvet">
+        <div class="th-name"><div class="th-title"><i></i>夜莓</div><div class="th-key">VELVET</div></div>
+        <div class="ctx"><span class="ctx-basis">实况进展</span><span class="ctx-complexity">复杂度 · 复杂</span></div>
+        <div class="old">旧 · 衬线斜体 11px</div>
+      </article>
+
+      <article class="theme-row th-celadon">
+        <div class="th-name"><div class="th-title"><i></i>青瓷</div><div class="th-key">CELADON</div></div>
+        <div class="ctx"><span class="ctx-basis">实况进展</span><span class="ctx-complexity">复杂度 · 复杂</span></div>
+        <div class="old">旧 · 楷体 10.5px / .12em</div>
+      </article>
+
+      <article class="theme-row th-ink">
+        <div class="th-name"><div class="th-title"><i></i>墨蓝</div><div class="th-key">INK</div></div>
+        <div class="ctx"><span class="ctx-basis">实况进展</span><span class="ctx-complexity">复杂度 · 复杂</span></div>
+        <div class="old">旧 · 基线 SANS 11px</div>
+      </article>
+
+      <article class="theme-row th-forest">
+        <div class="th-name"><div class="th-title"><i></i>松林</div><div class="th-key">FOREST</div></div>
+        <div class="ctx"><span class="ctx-basis">实况进展</span><span class="ctx-complexity">复杂度 · 复杂</span></div>
+        <div class="old">旧 · 基线 SANS 11px</div>
+      </article>
+
+      <article class="theme-row th-dusk">
+        <div class="th-name"><div class="th-title"><i></i>暮霞</div><div class="th-key">DUSK</div></div>
+        <div class="ctx"><span class="ctx-basis">实况进展</span><span class="ctx-complexity">复杂度 · 复杂</span></div>
+        <div class="old">旧 · 基线 SANS 11px</div>
+      </article>
+
+      <article class="theme-row summary">
+        <div class="summary-copy"><b>统一的是字，留下的是性格。</b><span>颜色、光感、圆点与动效，仍由每套主题自己决定。</span></div>
+        <div class="summary-tags"><span>主题色</span><span>圆点</span><span>动效</span></div>
+      </article>
+    </section>
+
+    <footer class="foot">
+      <span><i></i>设计稿 · 仅提案，未修改插件代码</span>
+      <span class="foot-mid"><b>11 / 11</b> THEMES COVERED</span>
+      <span class="foot-spec">SANS · 0.80× BASE · 500 · LH 1.5 · LS .04em</span>
+    </footer>
+
+  </div>
+</body>
+</html>

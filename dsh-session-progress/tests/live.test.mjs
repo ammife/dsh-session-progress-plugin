@@ -39,7 +39,7 @@ function request(handler, url, method = 'GET') {
       end(body) {
         this.body = body || ''
         this.writableEnded = true
-        resolve({ status: this.status, data: JSON.parse(this.body || '{}') })
+        resolve({ status: this.status, headers: this.headers, data: JSON.parse(this.body || '{}') })
       }
     }
     Promise.resolve(handler(req, res)).catch(reject)
@@ -85,6 +85,8 @@ test('/live：返回真实会话本轮实况（独立版，不依赖任务浮层
   try {
     const r = await getPath(env.routes, '/plugins/dsh-session-progress/live?sessionId=root-A')
     assert.equal(r.status, 200)
+    assert.equal(r.headers['x-content-type-options'], 'nosniff', 'JSON 响应应带 nosniff 防护头')
+    assert.equal(r.headers['cache-control'], 'no-store')
     assert.equal(r.data.ok, true)
     assert.equal(r.data.sessionId, 'root-A')
     assert.ok(r.data.live && typeof r.data.live === 'object', '应带实况摘要')
@@ -280,6 +282,7 @@ test('SSE /stream：建立连接立即发送 retry 与 hello 事件，客户端�
     assert.equal(res.status, 200)
     assert.match(res.headers['content-type'], /text\/event-stream/)
     assert.equal(res.headers['cache-control'], 'no-cache, no-transform')
+    assert.equal(res.headers['x-content-type-options'], 'nosniff')
     const text = res.chunks.join('')
     assert.match(text, /retry: 3000/)
     assert.match(text, /event: hello/)
@@ -292,4 +295,45 @@ test('SSE /stream：建立连接立即发送 retry 与 hello 事件，客户端�
   const bad = await getPath(env.routes, '/plugins/dsh-session-progress/stream')
   assert.equal(bad.status, 400)
   env.dispose()
+})
+
+test('缓存有界：历史会话超过事件/实况缓存上限后仍能正确读取（最旧条目被淘汰，再次访问自动重解析）', async () => {
+  const oldHome = process.env.DSH_HOME
+  const home = mkdtempSync(join(tmpdir(), 'dsh-sp-cache-'))
+  process.env.DSH_HOME = home
+  const env = installRoutes()
+  try {
+    const ws = join(home, 'sessions', '--ws--')
+    const T = Date.now()
+    const sids = []
+    for (let i = 0; i < 70; i += 1) {
+      const sid = 'session-cache-' + String(i).padStart(4, '0')
+      sids.push(sid)
+      const dir = join(ws, sid)
+      mkdirSync(dir, { recursive: true })
+      const lines = [
+        { type: 'session', version: 4, id: sid, createdAt: T - 100000 + i, cwd: 'I:\\demo', origin: 'root', isSeeded: false },
+        { type: 'turn/start', data: { turn: 1 }, time: T - 60000 + i },
+        { type: 'user/message', data: { content: '缓存测试会话 ' + i }, time: T - 59000 + i },
+        { type: 'step/start', data: {}, time: T - 57000 + i },
+      ]
+      writeFileSync(join(dir, 'session.v4.jsonl.zstd'), zlib.zstdCompressSync(Buffer.from(lines.map((l) => JSON.stringify(l)).join('\n') + '\n', 'utf8')))
+    }
+    for (const sid of sids) {
+      const a = env.hub.readActivity(sid)
+      assert.ok(a && typeof a === 'object', '应能读取历史会话 ' + sid)
+      assert.equal(a.state, 'running', sid + ' 的实况状态应为 running')
+    }
+    // 最旧的会话已从缓存淘汰：再次读取应重新解压并得到一致结果
+    for (const idx of [0, 35, 69]) {
+      const again = env.hub.readActivity(sids[idx])
+      assert.ok(again && typeof again === 'object', '淘汰后重读仍应成功：' + sids[idx])
+      assert.equal(again.state, 'running')
+    }
+  } finally {
+    env.dispose()
+    if (oldHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = oldHome
+    rmSync(home, { recursive: true, force: true })
+  }
 })

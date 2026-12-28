@@ -22,7 +22,7 @@
 | 担心工具连续失败、任务卡住或上下文过重 | **健康度雷达**按本轮真实信号给出 0–100 分与提醒条 |
 | 想复盘这一轮花了多少、干了多少 | **本轮遥测**展示 token、缓存命中、工具调用与失败率、步骤数、代码改动量与轮次节奏 |
 | 想把进展发给同事或留档 | **轮末提示条**在每轮结束时给出小结；**一键复制进展摘要**输出纯文本 |
-| 嫌进度条占地方，或与 DSH 原生任务面板重复 | 点标题/箭头**收成单行**；可逆接管原生任务清单；11 套主题（含七套动效皮肤）、全局字号/字重设置与 7 个显示开关 |
+| 嫌进度条占地方，或与 DSH 原生任务面板重复 | 点标题/箭头**收成单行**；可逆接管原生任务清单与原生目标条；11 套主题（含七套动效皮肤）、全局字号/字重设置与 8 个显示开关 |
 
 ## 功能一览
 
@@ -32,6 +32,7 @@
 - **自适应进展线**：本轮有待办计划时，按待办逐项展示完成 / 进行中 / 预计时刻；没有计划时只展示「开始处理 → 完成回复」两点线，不硬套工程阶段。
 - **可收缩的纵向任务清单**：计划型进展线按行展示序号、完整标题与预计/完成时刻；超过 4 项默认折叠为前 3 项，可展开全部或收起为单行摘要。
 - **可逆地接管原生任务清单**（默认开启）：仅在进度条可见且开关开启时，用自有样式隐藏 DSH 自带的 todo 面板，由本插件的进展线呈现同一份待办；进度条隐藏、组件卸载、插件停用或关闭开关后原生面板立即恢复。**不修改宿主源码或 React 树。**
+- **可逆地接管原生目标条 · 目标带 `.pd-gb`**（默认开启）：会话有未完成目标且「接管进行中的目标」开关开启时，隐藏官方 GoalBar，由进度胶囊第一行的全宽「目标带」呈现同一份目标——与顶栏、进度轨同一张卡片，没有独立外框与投影。目标文字单行省略、点击展开；七点星团表达状态（运行呼吸、暂停琥珀、受阻或用尽玫红、空闲调暗），状态词只在异常或空闲时出现；轮次只说一次 `已开始 / 最大轮次 轮` 加 56×3px 细轨与彗核；主按钮按状态给出**暂停目标 / 恢复目标 / 调高轮次**，其余动作收进 ⋯ 菜单（编辑目标…、调整最大轮次…、清除目标… 二次确认）；编辑态在带内原位展开（`Ctrl+Enter` 保存、`Esc` 取消、只提交改动字段）。目标存在而本轮尚无活动时仍显示目标带与安静说明行，原生条不闪现。全部经宿主公开的 `goals` 服务完成；目标清除、卸载或关闭开关后原生条立即恢复。设计定稿见 `design/v1.0-goal-belt.html`、`v1.0-goal-belt.css`、`v1.0-goal-belt-states.html` 及对应 PNG。
 - **每轮结束提示条**（`conversation.chat.turnTail` 槽位）：每轮结束时在对话流末尾给出 本轮任务结束 / 已交付 / 出错 / 已中断 / 输出截断 的状态、用时、工具次数等摘要。
 
 ### 遥测、健康与子智能体
@@ -42,7 +43,7 @@
 - **子智能体逐个进度**：增量扫描会话日志，合并本轮直接子智能体的状态、阶段、进度与剩余用时，并计入父会话 ETA。
 - **SSE 实时推送**：`/stream` 推送变化，断开或不可用时自动回退 `/live` 轮询。
 - **一键复制进展摘要**：把标题、状态、百分比、ETA、清单、遥测、健康提醒与子智能体拼成纯文本复制。
-- **外观与偏好**：**11 套主题**——跟随 DSH `auto` / 墨蓝 `ink` / 松林 `forest` / 暮霞 `dusk`，以及七套独立动效皮肤：**极光流 `aurora`**、**点阵星云 `matrix`**（低亮深靛星空）、**液态金属 `chrome`**、**日蚀 `eclipse`**、**深海 `abyss`**、**夜莓 `velvet`**、**青瓷 `celadon`**。新增**全局字体**设置：字号（小 / 标准 / 大）与字重（默认 / 常规 / 中等 / 加粗）同时作用于进度条与轮末提示条内的全部文字；百分比默认字号已收敛。另有 **7 个显示开关**（ETA、复杂度、节点时间、子智能体、遥测、健康信号、接管任务清单）与收起状态，偏好保存在浏览器 `localStorage`。七套动效皮肤同样显示暂停/终止/继续按钮与错误诊断块，不隐藏控制与无障碍语义，并在 `prefers-reduced-motion` 下停用画布与装饰动画。画布共用**模块级唯一一条 rAF 循环**（约 30fps 节流）：页面隐藏时自动停帧、离屏画布（`IntersectionObserver`）跳过绘制、最后一个画布卸载即取消挂起帧并解绑监听。可编辑预览见 `design/preview/v0.5-skins-preview.html`，实拍图见 `design/v0.5-skins-preview.png`。
+- **外观与偏好**：**11 套主题**——跟随 DSH `auto` / 墨蓝 `ink` / 松林 `forest` / 暮霞 `dusk`，以及七套独立动效皮肤：**极光流 `aurora`**、**点阵星云 `matrix`**（低亮深靛星空）、**液态金属 `chrome`**、**日蚀 `eclipse`**、**深海 `abyss`**、**夜莓 `velvet`**、**青瓷 `celadon`**。新增**全局字体**设置：字号（小 / 标准 / 大）与字重（默认 / 常规 / 中等 / 加粗）同时作用于进度条（含其内目标带 `.pd-gb*`）与轮末提示条内的全部文字；百分比默认字号已收敛；`复杂度` 副标签自 v0.6.6 起使用 UI 无衬线标尺（默认 11.2px、字重 500），主题只保留色彩与装饰；v0.6.9 起顶栏宽容器固定单行、只省略标题，并移除「实况进展」来源徽标与子智能体汇总芯片；v0.7.0 起按 v1.0 定稿把目标带并入同一胶囊（极光洗色 / 星云 12px 微点阵 / 金属扫光为带体质感），不再有独立的第二张目标卡片。另有 **8 个显示开关**（ETA、复杂度、节点时间、子智能体、遥测、健康信号、接管任务清单、接管进行中的目标）与收起状态，偏好保存在浏览器 `localStorage`。七套动效皮肤同样显示暂停/终止/继续按钮与错误诊断块，不隐藏控制与无障碍语义，并在 `prefers-reduced-motion` 下停用画布与装饰动画。画布共用**模块级唯一一条 rAF 循环**（约 30fps 节流）：页面隐藏时自动停帧、离屏画布（`IntersectionObserver`）跳过绘制、最后一个画布卸载即取消挂起帧并解绑监听。可编辑预览见 `design/preview/v0.5-skins-preview.html`，实拍图见 `design/v0.5-skins-preview.png`。
 
 ### 会话插件附带内容
 
@@ -50,10 +51,10 @@
 | --- | --- | --- |
 | Host 服务与 Web 路由 | `dsh-session-progress/index.js` | 提供 Cordis 服务 `sessionProgress`，注册本机 HTTP 路由 `/plugins/dsh-session-progress/{live,turn,stream,control}`（前三条只读，`/control` 为控制用 POST） |
 | 事件解析与推算引擎 | `dsh-session-progress/shared/activity.js` | 零依赖纯函数：读取真实会话事件，计算本轮状态、进度、进展线、ETA、复杂度、遥测、健康分与子智能体合并 |
-| 对话页 Web 客户端 | `dsh-session-progress/client.js` | 挂载进度条与轮末提示条两个 UI 组件，包含主题、设置、折叠、复制与 SSE/轮询 |
+| 对话页 Web 客户端 | `dsh-session-progress/client.js` | 挂载进度条（目标带 `.pd-gb` 并入同一张卡片）与轮末提示条两个 UI 组件，包含主题、设置、折叠、复制与 SSE/轮询 |
 | 插件声明与 Bundle 注册 | `dsh-session-progress/package.json`、`cordis.patch.yml` | npm 元数据、DSH 客户端入口声明与 profile bundle 注册补丁 |
 | 图标 | `dsh-session-progress/icon.svg` | 插件图标（内联 SVG，无外部资源） |
-| 测试与 CI | `dsh-session-progress/tests/`、`.github/workflows/ci.yml` | 78 项单测（Node 内置测试运行器；activity 27 / live 5 / dock 30 / control 16），GitHub Actions 在 Node 22 与 24 上运行语法检查与 `npm test` |
+| 测试与 CI | `dsh-session-progress/tests/`、`.github/workflows/ci.yml` | 88 项单测（Node 内置测试运行器；activity 27 / live 6 / dock 35 / control 20），GitHub Actions 在 Node 22 与 24 上运行语法检查与 `npm test` |
 | 文档 | `README.md`、`DESIGN.md`、`CHANGELOG.md`、`CONTRIBUTING.md`、`SECURITY.md` | 安装使用、详细设计、版本记录、贡献与安全说明 |
 
 ### 它不会做什么（边界与模型体验）
@@ -131,7 +132,7 @@ npm test          # 等价于 node --test tests/activity.test.mjs tests/live.tes
 node --check client.js && node --check index.js && node --check shared/activity.js
 ```
 
-测试使用 Node 内置测试运行器与假 React / 假 HTTP / 临时目录会话日志，不需要真实浏览器或真实会话。当前共 **78 项**（activity 27、live 5、dock 30、control 16）。
+测试使用 Node 内置测试运行器与假 React / 假 HTTP / 临时目录会话日志，不需要真实浏览器或真实会话。当前共 **88 项**（activity 27、live 6、dock 35、control 20）。
 
 修改源码后的生效方式：
 
@@ -145,7 +146,7 @@ node --check client.js && node --check index.js && node --check shared/activity.
 | 偏好键 | 默认值 | 说明 |
 | --- | --- | --- |
 | `theme` | `auto` | 主题：`auto` / `ink` / `forest` / `dusk`，动效皮肤 `aurora` / `matrix` / `chrome` / `eclipse` / `abyss` / `velvet` / `celadon` |
-| `fontSize` | `md` | 全局字号：`sm` 小 / `md` 标准 / `lg` 大（作用于进度条与轮末提示条全部文字） |
+| `fontSize` | `md` | 全局字号：`sm` 小 / `md` 标准 / `lg` 大（作用于进度条（含目标带）与轮末提示条全部文字） |
 | `fontWeight` | `auto` | 全局字重：`auto` 跟随主题 / `regular` 400 / `medium` 550 / `bold` 700 |
 | `showEta` | `true` | 预计完成时刻 |
 | `showComplexity` | `true` | 任务复杂度 |
@@ -154,9 +155,20 @@ node --check client.js && node --check index.js && node --check shared/activity.
 | `showTelemetry` | `true` | 本轮遥测 |
 | `showHealth` | `true` | 健康信号 |
 | `takeover` | `true` | 接管原生任务清单（可逆） |
+| `takeoverGoal` | `true` | 接管原生目标条（进行中的目标，可逆） |
 | `collapsed` | `false` | 进度条收起状态 |
 
-v0.6.5 起 `fontSize` / `fontWeight` 作用于插件内全部文字；读取 v0.6.4 留下的旧键 `pctSize` / `pctWeight` 时会自动迁移。
+v0.6.5 起 `fontSize` / `fontWeight` 作用于插件内全部文字；读取 v0.6.4 留下的旧键 `pctSize` / `pctWeight` 时会自动迁移。v0.6.6 起 `实况进展` / `复杂度` 共享新增的 `--pd-fs-label` token（0.80 × 基准并随全局字号缩放），主题不再单独覆盖它们的字体、字号与字距。v0.6.7 起百分比默认字号再次收小：默认 14px 基准下基础主题 12.5px、极光/日蚀/深海/夜莓/青瓷 15.5px、点阵星云 15px、液态金属 16.5px。
+
+v0.6.8 起新增「接管进行中的目标」开关与自带目标条：显示轮次预算与进度、阻塞原因、阶段胶囊，并支持编辑目标内容 / 最大轮次、暂停、恢复、清除（清除需 3.5 秒内二次确认）。`fontWeight` 与 `fontSize` 同样作用于目标条。
+
+v0.6.9 起修复进度条顶栏在默认桌面宽度下折成两行的问题：容器 ≥821px 时顶栏固定单行，空间不足只省略任务标题（悬停 title 看全名），状态、ETA 与控件保持完整；≤820px 才换行并左对齐。同时删除不承载任何状态的「实况进展」来源徽标、顶栏的子智能体汇总芯片（正文逐卡展示不变），健康雷达无异常信号时不再渲染「状态良好」徽标。
+
+v0.7.0 起目标带按 v1.0 定稿并入进度胶囊：删除独立的第二张目标卡片（组件、槽位注册与全部 `.pd-goal*` 样式），改为 `.pd-dock-bar` 第一行的全宽 `.pd-gb`——星团状态符、单行可展开目标、状态词、轮次数字与 56×3px 细轨、按状态分级的主按钮与 ⋯ 菜单（编辑 / 调整最大轮次 / 清除二次确认），编辑态在带内原位展开。目标存在而本轮尚无活动时渲染目标带加「本轮尚无活动」安静行；收起进度条时目标带一并收起，原生条继续隐藏。`fontSize` / `fontWeight` 通过 `.pd-dock` 根生效，目标带自动跟随。
+
+v0.7.1 风险整改：为 `aurora / matrix / chrome / eclipse / abyss / velvet / celadon` 七套主题补齐目标带的 `--_x` / `--_t` / 顶部圆角（实测四边与胶囊偏差为 0）；⋯ 菜单由 `placeGoalMenu()` 按目标带底边与按钮右缘实测定位（换行、窄容器下不被遮住）；编辑输入框 `box-sizing:border-box`；按真实 DSH 语义 `goals.edit` 只改字段不改阶段，「调高轮次」保存后自动链一次 `goal-resume`；`data-goal-activation` 取真实 `activation`；目标/接管切换时重置编辑、菜单与清除确认；`/control` 请求体上限提高到 65536 字节以覆盖 16000 个中文字符的目标内容。
+
+v0.7.2 稳定性加固与介绍图：事件 / 实况 / 会话文件缓存设上限（24 / 64 / 500，按最近使用淘汰最旧）；JSON 与 SSE 响应加 `x-content-type-options: nosniff`；SSE 写头加保护；回到前台复位 SSE 失败计数；auto-resume watcher 自然结束后可重新订阅；`maxGoalRounds` 严格类型校验（拒绝布尔 / 数组）；测试 88 项。新增 4 张 1600×900 插件市场介绍图与 `dsh-session-progress/screenshots.json`，供 dsh-market 详情页按序展示。
 
 ## 数据与隐私
 
@@ -168,6 +180,7 @@ v0.6.5 起 `fontSize` / `fontWeight` 作用于插件内全部文字；读取 v0.
 
 - 进度、阶段、ETA 与健康分均由启发式规则根据**当前轮次的可观测事件**估算，仅用于展示，不代表承诺或质量结论。
 - 「接管原生任务清单」依赖宿主当前的选择器 `[data-testid="todo-panel"]` 与主题 CSS 变量；DSH 升级后若宿主 DOM 契约变化，可能失效或自动恢复原生面板，届时需适配。
+- 「接管原生目标条」依赖宿主当前的选择器 `[data-goal-bar]` 与公开的 `goals` 服务（`pause / resume / clear / edit`）；DSH 升级后若契约变化，可能失效或自动恢复官方目标条，届时需适配。
 - 详见 [DESIGN.md](DESIGN.md#15-已知限制与后续)。
 
 ## 参与贡献

@@ -202,7 +202,13 @@ function loadPlugin(fetchImpl, timers, storage, docEl, extras) {
     effect(fn) { fn() },
     slots: {
       inject(name, factory) { return factory() },
-      register(meta, comp) { registrations[meta.name] = { meta, comp }; return () => {} }
+      register(meta, comp) {
+        // 同一槽位可以注册多个组件（例如 conversation.input.dock 同时有进度条和目标条）：
+        // 按槽位名取第一个注册（向后兼容既有测试），同时按「槽位名:id」保留每个注册。
+        if (!registrations[meta.name]) registrations[meta.name] = { meta, comp }
+        registrations[meta.name + ':' + meta.id] = { meta, comp }
+        return () => {}
+      }
     }
   }
   plugin.apply(fakeCtx)
@@ -255,7 +261,7 @@ test('点击会话后进度条只凭本插件 /live 的真实会话实况渲染�
     assert.equal(rt.tree.props['data-task'], undefined, '不再有任何任务浮层字段')
     const txt = textOf(rt.tree)
     assert.match(txt, /自动导入的任务/)
-    assert.match(txt, /实况进展/)
+    assert.doesNotMatch(txt, /实况进展/, '顶栏不再放恒定不变的「实况进展」来源徽标')
     assert.doesNotMatch(txt, /交付闸门/)
     const bar = find(rt.tree, (n) => n.props && n.props.role === 'progressbar')
     assert.ok(bar, '应有 progressbar')
@@ -284,7 +290,7 @@ test('只要会话有真实活动就显示进度条，不需要任何任务浮�
     assert.equal(rt.tree.props['data-task'], undefined)
     const txt = textOf(rt.tree)
     assert.match(txt, /只聊天没交付/)
-    assert.match(txt, /实况进展/)
+    assert.doesNotMatch(txt, /实况进展/)
     assert.match(txt, /待办 1\/3 · 编码实现中 · 第 2 轮/)
     let bar = find(rt.tree, (n) => n.props && n.props.role === 'progressbar')
     assert.equal(bar.props['aria-valuenow'], 33)
@@ -343,7 +349,7 @@ test('运行中的会话显示实况百分比、待办与阶段', async () => {
     const bar = find(rt.tree, (n) => n.props && n.props.role === 'progressbar')
     assert.equal(bar.props['aria-valuenow'], 50, '用实况百分比')
     const txt = textOf(rt.tree)
-    assert.match(txt, /实况进展/)
+    assert.doesNotMatch(txt, /实况进展/)
     assert.match(txt, /进行中/)
     assert.match(txt, /待办 1\/2 · 执行测试 · 第 2 轮/)
     assert.match(rt.tree.props.className, /is-running/)
@@ -594,6 +600,7 @@ test('轮末提示条跟随会话实况：外部继续 / 新一轮开始后旧�
   try {
     assert.equal(dockRt.tree.props['data-state'], 'failed')
     assert.ok(tailRt.tree, '实况停在第 9 轮失败时，提示条应显示')
+    assert.ok(find(tailRt.tree, (n) => n.props && n.props['data-control'] === 'continue'), '即使 /turn 返回的 control.canContinue 是旧值 false，只要实时快照停在第 9 轮失败，仍应显示继续按钮')
     // 模拟「在别处点继续 / 原生控件继续」：会话实况推进到第 10 轮运行中；dock 下一次轮询拿到新快照后广播。
     live = {
       state: 'running', stateLabel: '进行中', percent: 8, turnNo: 10, phaseLabel: '需求分析中',
@@ -634,7 +641,7 @@ test('空白会话（实况 empty）自动隐藏进度条、不占位；会话�
     assert.ok(rt.tree, '会话开始活动后进度条出现')
     const text = textOf(rt.tree)
     assert.match(text, /新开始的会话/)
-    assert.match(text, /实况进展/)
+    assert.doesNotMatch(text, /实况进展/)
   } finally {
     rt.unmount()
   }
@@ -735,14 +742,20 @@ test('任务复杂度与子智能体：按服务端 live.complexity / live.agent
     assert.equal(textOf(chip), '复杂度 · 复杂')
     assert.match(chip.props.title, /任务复杂度：复杂/)
     assert.match(chip.props.title, /工作量 5\.4 单位/)
-    const agents = find(rt.tree, (n) => n.props && n.props['data-agents'])
-    assert.ok(agents, '应显示子智能体芯片')
-    assert.equal(agents.props['data-agents'], 2)
-    assert.equal(agents.props.className, 'pd-dock-agents', '有子智能体在运行时不高亮为 idle')
-    assert.equal(textOf(agents), '2 个子智能体 · 1 运行中')
-    assert.match(agents.props.title, /AI 工程师 · 进行中 40%/)
-    assert.match(agents.props.title, /测试官 · 已结束 100%/)
-    // 旧版服务端没有 complexity / agents 字段时不编造芯片
+    // 子智能体只在正文逐卡呈现，顶栏不再重复一枚汇总芯片
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-agents']), null, '顶栏不显示子智能体汇总芯片')
+    const row = find(rt.tree, (n) => n.props && String(n.props.className || '').includes('pd-dock-agents-row'))
+    assert.ok(row, '正文应渲染子智能体进度区')
+    assert.equal(row.props['aria-label'], '子智能体进展')
+    const agentA = find(rt.tree, (n) => n.props && n.props['data-agent'] === 'a')
+    const agentB = find(rt.tree, (n) => n.props && n.props['data-agent'] === 'b')
+    assert.ok(agentA && agentB, '正文应逐个渲染子智能体卡片')
+    assert.match(String(agentA.props.className), /is-active/)
+    assert.match(textOf(agentA), /AI 工程师/)
+    assert.match(textOf(agentA), /编码实现中 · 40%/)
+    assert.match(String(agentB.props.className), /is-idle/)
+    assert.match(textOf(agentB), /测试官/)
+    // 旧版服务端没有 complexity / agents 字段时不编造芯片与卡片
     const old = makeServer({ live: { state: 'running', stateLabel: '进行中', percent: 40, phase: 'coding', phaseLabel: '编码实现中', turnNo: 1, auto: true, turnStartedAt: new Date().toISOString() } })
     const second = loadPlugin(old.fetchImpl)
     const rt2 = mount(second.kit, second.registrations['conversation.input.dock'].comp, { sessionId: 'sid-old' })
@@ -750,6 +763,7 @@ test('任务复杂度与子智能体：按服务端 live.complexity / live.agent
     try {
       assert.equal(find(rt2.tree, (n) => n.props && n.props['data-complexity']), null)
       assert.equal(find(rt2.tree, (n) => n.props && n.props['data-agents']), null)
+      assert.equal(find(rt2.tree, (n) => n.props && n.props['data-agent']), null, '旧版服务端不编造子智能体卡片')
     } finally { rt2.unmount() }
   } finally {
     rt.unmount()
@@ -843,7 +857,7 @@ test('设置面板：齿轮打开面板，切换主题写到 data-pd-theme，开
     assert.equal(rt.tree.props['data-pd-font-weight'], 'bold')
     assert.equal(find(rt.tree, (n) => n.props && n.props['data-font-size'] === 'lg').props['aria-checked'], 'true')
     assert.equal(find(rt.tree, (n) => n.props && n.props['data-font-weight'] === 'auto').props['aria-checked'], 'false')
-    assert.deepEqual(JSON.parse(storage.data['dsh-session-progress:prefs:v1']), { theme: 'ink', fontSize: 'lg', fontWeight: 'bold', showEta: true, showComplexity: true, showNodeTimes: true, showAgents: true, showTelemetry: true, showHealth: true, takeover: true, collapsed: false })
+    assert.deepEqual(JSON.parse(storage.data['dsh-session-progress:prefs:v1']), { theme: 'ink', fontSize: 'lg', fontWeight: 'bold', showEta: true, showComplexity: true, showNodeTimes: true, showAgents: true, showTelemetry: true, showHealth: true, takeover: true, takeoverGoal: true, collapsed: false })
 
     // 关掉「预计完成时刻」：ETA 药丸消失、开关 aria-pressed=false
     const etaToggle = find(rt.tree, (n) => n.props && n.props['data-pref'] === 'showEta')
@@ -910,18 +924,19 @@ test('全插件字体样式：所有文字字号随偏好缩放、字重可全�
   assert.ok(fontTokens.every((line) => line.includes('var(--pd-font-scale,1)')), '所有字号 token 必须随全插件字号偏好缩放')
   assert.match(css, /--pd-fs-tiny:calc\(clamp\(8px,calc\(var\(--pd-font-base\) \* \.643\),12px\) \* var\(--pd-font-scale,1\)\)/)
   assert.match(css, /--pd-fs-title:calc\(clamp\(12px,calc\(var\(--pd-font-base\) \* 1\),17px\) \* var\(--pd-font-scale,1\)\)/)
-  assert.match(css, /--pd-fs-pct:calc\(clamp\(12px,calc\(var\(--pd-font-base\) \* 1\.036\),18px\) \* var\(--pd-font-scale,1\)\)/)
-  assert.match(css, /--pd-fs-pct-aurora:calc\(clamp\(14px,calc\(var\(--pd-font-base\) \* 1\.321\),23px\) \* var\(--pd-font-scale,1\)\)/)
-  assert.match(css, /--pd-fs-pct-matrix:calc\(clamp\(14px,calc\(var\(--pd-font-base\) \* 1\.25\),22px\) \* var\(--pd-font-scale,1\)\)/)
-  assert.match(css, /--pd-fs-pct-chrome:calc\(clamp\(15px,calc\(var\(--pd-font-base\) \* 1\.393\),24px\) \* var\(--pd-font-scale,1\)\)/)
+  assert.match(css, /--pd-fs-pct:calc\(clamp\(11px,calc\(var\(--pd-font-base\) \* \.893\),16px\) \* var\(--pd-font-scale,1\)\)/)
+  assert.match(css, /--pd-fs-pct-aurora:calc\(clamp\(12px,calc\(var\(--pd-font-base\) \* 1\.107\),20px\) \* var\(--pd-font-scale,1\)\)/)
+  assert.match(css, /--pd-fs-pct-matrix:calc\(clamp\(12px,calc\(var\(--pd-font-base\) \* 1\.071\),19px\) \* var\(--pd-font-scale,1\)\)/)
+  assert.match(css, /--pd-fs-pct-chrome:calc\(clamp\(13px,calc\(var\(--pd-font-base\) \* 1\.179\),21px\) \* var\(--pd-font-scale,1\)\)/)
 
-  // 进度条和轮末提示条共用同一套全插件大小/字重偏好
+  // 进度条和轮末提示条共用同一套全插件大小/字重偏好；目标带并入 .pd-dock 内部，不再有独立的 .pd-goal 作用域
   assert.match(css, /\.pd-dock\[data-pd-font-size="sm"\],\.pd-turn-end\[data-pd-font-size="sm"\]\{--pd-font-scale:\.9\}/)
   assert.match(css, /\.pd-dock\[data-pd-font-size="md"\],\.pd-turn-end\[data-pd-font-size="md"\]\{--pd-font-scale:1\}/)
   assert.match(css, /\.pd-dock\[data-pd-font-size="lg"\],\.pd-turn-end\[data-pd-font-size="lg"\]\{--pd-font-scale:1\.12\}/)
   assert.match(css, /\.pd-dock\[data-pd-font-weight="regular"\],\.pd-turn-end\[data-pd-font-weight="regular"\]\{--pd-font-weight-fixed:400\}/)
   assert.match(css, /\.pd-dock\[data-pd-font-weight="medium"\],\.pd-turn-end\[data-pd-font-weight="medium"\]\{--pd-font-weight-fixed:550\}/)
   assert.match(css, /\.pd-dock\[data-pd-font-weight="bold"\],\.pd-turn-end\[data-pd-font-weight="bold"\]\{--pd-font-weight-fixed:700\}/)
+  assert.doesNotMatch(css, /\.pd-goal/, '独立目标条样式应已清理')
   for (const scope of ['.pd-dock', '.pd-turn-end']) {
     for (const key of ['regular', 'medium', 'bold']) {
       assert.ok(css.includes(scope + '[data-pd-font-weight="' + key + '"] *'), '字重覆盖应作用于 ' + scope + ' 的所有文字节点')
@@ -991,6 +1006,47 @@ test('全插件字体偏好：设置改变后，已经显示的轮末提示条�
     dockRt.unmount()
     tailRt.unmount()
   }
+})
+
+test('语境副标签只剩复杂度：走 UI 无衬线标尺，主题不覆盖字体；宽容器顶栏固定单行、只截标题', async () => {
+  const storage = memoryStorage()
+  const server = makeServer({
+    live: {
+      state: 'running', stateLabel: '进行中', percent: 58, phase: 'coding', phaseLabel: '编码实现中', turnNo: 1,
+      complexity: { key: 'moderate', label: '中等' }
+    }
+  })
+  const { registrations, kit, createdStyles } = loadPlugin(server.fetchImpl, undefined, storage)
+  const rt = mount(kit, registrations['conversation.input.dock'].comp, { sessionId: 'sid-label-type' })
+  await flush()
+  try {
+    assert.equal(find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-basis'), null, '不再渲染「实况进展」来源徽标')
+    assert.ok(find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-complexity is-moderate'), '复杂度副标签正常渲染')
+    assert.doesNotMatch(textOf(rt.tree), /实况进展/, '顶栏文案里不再有「实况进展」')
+  } finally {
+    rt.unmount()
+  }
+  const css = createdStyles.map((el) => el.textContent).join('\n')
+
+  assert.match(css, /--pd-font-base-host:clamp\(12px,var\(--dsh-content-font-size,14px\),18px\)/, '提供不跟随主题局部微调的宿主基准')
+  assert.equal((css.match(/--pd-font-base-host:/g) || []).length, 1, '主题不得覆盖宿主基准')
+  assert.match(css, /--pd-fs-label:calc\(clamp\(9\.6px,calc\(var\(--pd-font-base-host\) \* \.8\),14px\) \* var\(--pd-font-scale,1\)\)/, '语境副标签字号 token 使用宿主基准，默认 14px → 11.2px 并随全局字号缩放')
+
+  const baseComplexity = css.match(/^\.pd-dock-complexity\{([^}]*)\}/m)?.[1] || ''
+  for (const declaration of ['font-family:var(--pd-font-sans)', 'font-style:normal', 'font-size:var(--pd-fs-label)', 'font-weight:500', 'line-height:1.5', 'letter-spacing:.04em']) {
+    assert.ok(baseComplexity.includes(declaration), '复杂度标尺应包含 ' + declaration)
+  }
+
+  assert.doesNotMatch(css, /pd-dock-basis/, '「实况进展」的基础样式与 7 套主题装饰规则随标签一并移除')
+  const themeLabelRules = css.match(/\.pd-dock\[data-pd-theme="[a-z]+"\] \.pd-dock-complexity(?:::before)?\{[^}]*\}/g) || []
+  assert.equal(themeLabelRules.length, 0, '主题不再覆写复杂度副标签的字体、字号或装饰')
+
+  // 宽容器（≥821px）顶栏固定单行：状态区不换行、不收缩，空间不足只由可省略的标题吸收；窄容器才允许换行
+  assert.match(css, /@container \(min-width: 821px\)\{\s*\.pd-dock-top\{flex-wrap:nowrap\}\s*\.pd-dock-meta\{flex:none;flex-wrap:nowrap\}\s*\}/, '宽容器顶栏不换行且状态区不收缩')
+  assert.match(css, /@container \(max-width: 820px\)\{\s*\.pd-dock-meta\{margin-left:0;justify-content:flex-start\}\s*\.pd-dock-title\{flex:1 1 12em\}\s*\}/, '窄容器状态区换行并左对齐')
+  assert.match(css, /\.pd-dock-summary\{[^}]*min-width:0/, '摘要可收缩')
+  assert.match(css, /\.pd-dock-title\{[^}]*overflow:hidden;text-overflow:ellipsis;white-space:nowrap/, '标题可省略')
+  assert.doesNotMatch(css, /\.pd-dock-basis|\.pd-dock-agents(?![-\w])/, '旧顶栏的「实况进展」与子智能体汇总芯片样式已清除')
 })
 
 test('接管原生任务清单：进度条显示时才在 <html> 上打标记，原生面板由自有样式隐藏；卸载或关掉偏好即恢复', async () => {
@@ -1146,7 +1202,6 @@ test('进度条可以像 DSH 原生任务条一样收缩：点标题或箭头收
     assert.equal(byClass('pd-dock-track'), null, '收起后不渲染进度轨')
     assert.equal(byClass('pd-dock-stages'), null, '收起后不渲染进展线')
     assert.equal(byClass('pd-dock-foot-note'), null, '收起后不渲染脚注')
-    assert.equal(byClass('pd-dock-basis'), null, '收起后不渲染依据徽标')
     assert.equal(byClass('pd-dock-complexity'), null, '收起后不渲染复杂度徽标')
     assert.ok(byClass('pd-dock-summary'), '摘要按钮仍在')
     assert.ok(byClass('pd-dock-gear'), '收起后仍能打开设置')
@@ -1885,7 +1940,8 @@ test('主题字体与显示比例：复用 DSH 字体和内容字号，不再写
   // 字体族与内容字号只读宿主公开变量；缺失时仍有可用回退
   assert.match(css, /\.pd-dock,\.pd-turn-end\{[\s\S]*?--pd-font-sans:var\(--dsw-font-family,var\(--dsh-font-family-text,inherit\)\)/)
   assert.match(css, /--pd-font-code:var\(--ds-font-family-code,var\(--dsh-font-family-code,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace\)/)
-  assert.match(css, /--pd-font-base:clamp\(12px,var\(--dsh-content-font-size,14px\),18px\)/)
+  assert.match(css, /--pd-font-base-host:clamp\(12px,var\(--dsh-content-font-size,14px\),18px\)/)
+  assert.match(css, /--pd-font-base:var\(--pd-font-base-host\)/)
   assert.match(css, /\.pd-dock\{[\s\S]*?font-family:var\(--pd-font-sans\)/)
 
   // 进度条、轮末提示条和皮肤内不再有写死的字号；全部经 --pd-fs-* 换算
@@ -1897,8 +1953,9 @@ test('主题字体与显示比例：复用 DSH 字体和内容字号，不再写
   assert.match(css, /width:calc\(100% - 2 \* var\(--dsh-composer-side-clearance, 16px\)\)/)
   assert.match(css, /max-width:var\(--dsh-composer-card-max-width, 912px\)/)
   assert.match(css, /container-type:inline-size/)
-  assert.match(css, /@container \(max-width: 700px\)/)
-  assert.match(css, /@container \(max-width: 560px\)\{[\s\S]*?\.pd-dock-basis,\.pd-dock-complexity,\.pd-dock-agents\{display:none\}/)
+  assert.match(css, /@container \(min-width: 821px\)/)
+  assert.match(css, /@container \(max-width: 820px\)/)
+  assert.match(css, /@container \(max-width: 560px\)\{[\s\S]*?\.pd-dock-complexity\{display:none\}/)
   assert.match(css, /@container \(max-width: 430px\)\{[\s\S]*?\.pd-dock-settings-key\{flex-basis:100%;min-width:0;line-height:1\.4\}/)
 
   // 控件高度、皮肤内边距、百分比字号随基准比例变化，三套动效皮肤一并适配
@@ -1909,4 +1966,522 @@ test('主题字体与显示比例：复用 DSH 字体和内容字号，不再写
   assert.match(css, /\.pd-dock\[data-pd-theme="aurora"\] \.pd-dock-pct\{[\s\S]*?font-size:var\(--pd-fs-pct-aurora\)/)
   assert.match(css, /\.pd-dock\[data-pd-theme="matrix"\] \.pd-dock-pct\{[\s\S]*?font-size:var\(--pd-fs-pct-/)
   assert.match(css, /\.pd-dock\[data-pd-theme="chrome"\] \.pd-dock-pct\{[\s\S]*?font-size:var\(--pd-fs-pct-chrome\)/)
+})
+
+test('目标带并入同一张进度胶囊：接管原生条、暂停/恢复、⋯ 菜单与清除二次确认都走 /control；关闭接管偏好即让位', async () => {
+  const attrs = {}
+  const docEl = { setAttribute(k, v) { attrs[k] = v }, removeAttribute(k) { delete attrs[k] } }
+  const liveActive = { state: 'running', stateLabel: '进行中', percent: 10, turnNo: 12 }
+  function makeGoal() {
+    return {
+      id: 'g-goal-1', revision: 3, objective: '完成目标带改造：比官方更好',
+      phase: 'active', activation: 'armed', maxGoalRounds: 256, roundsStarted: 0,
+      exhausted: false, blockedReason: null, canPause: true, canResume: false, canEdit: true, canClear: true
+    }
+  }
+  let goal = makeGoal()
+  const posts = []
+  const fetchImpl = (url, o = {}) => {
+    const method = o.method || 'GET'
+    if (method === 'GET' && url.includes('/plugins/dsh-session-progress/live')) {
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, sessionId: 'sid-goal', title: '', live: liveActive, goal, control: null }) })
+    }
+    if (method === 'POST' && url.includes('/plugins/dsh-session-progress/control')) {
+      const body = JSON.parse(o.body || '{}')
+      posts.push(body)
+      if (body.action === 'goal-pause') {
+        goal = { ...goal, phase: 'paused', activation: 'disarmed', canPause: false, canResume: true }
+      } else if (body.action === 'goal-resume') {
+        goal = { ...goal, phase: 'active', activation: 'armed', canPause: true, canResume: false }
+      } else if (body.action === 'goal-clear') {
+        goal = null
+      } else {
+        return Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({ ok: false, code: 'bad-request', message: 'unexpected action' }) })
+      }
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, action: body.action, goal }) })
+    }
+    return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({ ok: false }) })
+  }
+  const { registrations, kit, createdStyles } = loadPlugin(fetchImpl, undefined, memoryStorage(), docEl)
+  assert.equal(registrations['conversation.input.dock:session-progress-goal'], undefined, '不再单独注册第二张目标卡片')
+  assert.equal(registrations['conversation.input.dock'].meta.order, 20, '槽位里只剩进度条这一个注册')
+  const reg = registrations['conversation.input.dock:session-progress-dock']
+  assert.ok(reg && typeof reg.comp === 'function', '进度条注册仍然保留')
+  assert.equal(reg.meta.order, 20)
+  const rt = mount(kit, reg.comp, { sessionId: 'sid-goal' })
+  await flush()
+  const bandOf = () => find(rt.tree, (n) => n.props && typeof n.props.className === 'string' && /^pd-gb(\s|$)/.test(n.props.className))
+  try {
+    assert.ok(rt.tree, '运行中的会话照常渲染进度胶囊')
+    assert.match(rt.tree.props.className, /\bpd-dock\b/)
+    assert.equal(find(rt.tree, (n) => n.props && typeof n.props.className === 'string' && /^pd-goal(\s|$)/.test(n.props.className)), null, '不再有独立目标卡片')
+    const band = bandOf()
+    assert.ok(band, '目标带应渲染在进度胶囊内部')
+    assert.match(band.props.className, /\bis-active\b/)
+    assert.equal(band.props['data-goal-phase'], 'active')
+    assert.equal(band.props['data-goal-activation'], 'armed')
+    assert.equal(band.props['data-goal-action'], 'strip')
+    const bar = find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-bar')
+    assert.ok(bar, '进度胶囊本体')
+    const barKids = Array.isArray(bar.children) ? bar.children : [bar.children]
+    assert.ok(barKids.includes(band), '目标带是同一张胶囊的子节点，不是另起的卡片')
+    assert.ok(find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-top'), '同一张胶囊的顶栏仍存在')
+    const txt = textOf(rt.tree)
+    assert.match(txt, /完成目标带改造：比官方更好/)
+    assert.match(txt, /0\/256 轮/)
+    assert.equal(find(band, (n) => n.props && n.props.style && n.props.style.width), null, '0 轮不画填充')
+    const pauseBtn = find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'pause')
+    assert.ok(pauseBtn, '活动目标应有暂停按钮')
+    assert.match(pauseBtn.props.className, /\bis-pause\b/)
+    assert.match(textOf(pauseBtn), /暂停目标/)
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'resume'), null)
+    const moreBtn = find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-gear pd-gb-more')
+    assert.ok(moreBtn, '目标带有 ⋯ 更多操作按钮')
+    assert.equal(moreBtn.props['aria-haspopup'], 'menu')
+    assert.equal(moreBtn.props['aria-expanded'], 'false')
+    // 接管标记与隐藏原生目标条的规则
+    assert.equal(attrs['data-dsh-progress-owns-goal'], '1')
+    const css = createdStyles.map((s) => s.textContent).join('\n')
+    assert.match(css, /html\[data-dsh-progress-owns-goal="1"\] \[data-goal-bar\]\{display:none !important\}/)
+    // 主题贴合：七套非基础主题的目标带都按各自胶囊的内边距与圆角贴边，不能再内缩 7-9px（v0.7.1 风险整改）
+    for (const theme of ['aurora', 'matrix', 'chrome', 'eclipse', 'abyss', 'velvet', 'celadon']) {
+      const rule = css.match(new RegExp('\\.pd-dock\\[data-pd-theme="' + theme + '"\\] \\.pd-gb\\{--_x:calc\\(var\\(--pd-bar-px\\) \\+ \\d+px\\);--_t:calc\\(var\\(--pd-bar-py\\) \\+ \\d+px\\);border-radius:calc\\([^}]*0 0\\}'))
+      assert.ok(rule, theme + ' 主题的目标带必须按其胶囊的内边距与圆角贴合')
+    }
+    for (const theme of ['matrix', 'eclipse', 'abyss', 'velvet', 'celadon']) {
+      assert.match(css, new RegExp('\\.pd-dock\\[data-pd-theme="' + theme + '"\\] \\.pd-gb\\{--_x:calc\\(var\\(--pd-bar-px\\) \\+ \\d+px\\)'), theme + ' 目标带需抵消该主题额外的水平内边距')
+    }
+    // 菜单位置由组件实测锚定（换行/窄容器下不被目标带遮住）；编辑输入框不吃掉内边距宽度
+    assert.match(css, /\.pd-gb-menu\{[^}]*top:var\(--pd-gb-menu-top, 46px\)/)
+    assert.match(css, /\.pd-gb-menu\{[^}]*right:var\(--pd-gb-menu-right/)
+    assert.match(css, /\.pd-gb-ta\{[^}]*box-sizing:border-box/)
+    assert.match(css, /\.pd-gb-num\{[^}]*box-sizing:border-box/)
+    // 暂停 → 通过 /control 发送 goal-pause，服务端返回暂停态后主按钮切换为恢复
+    await pauseBtn.props.onClick({})
+    await flush()
+    assert.deepEqual(posts[0], { sessionId: 'sid-goal', action: 'goal-pause' })
+    let pausedBand = bandOf()
+    assert.match(pausedBand.props.className, /\bis-warn\b/)
+    assert.equal(pausedBand.props['data-goal-activation'], 'disarmed')
+    assert.match(textOf(pausedBand), /已暂停 · 待恢复/)
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'pause'), null, '暂停后不再显示暂停按钮')
+    const resumeBtn = find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'resume')
+    assert.ok(resumeBtn, '暂停后应显示恢复目标按钮')
+    assert.match(resumeBtn.props.className, /\bis-cont\b/)
+    assert.match(textOf(resumeBtn), /恢复目标/)
+    // 恢复
+    await resumeBtn.props.onClick({})
+    await flush()
+    assert.deepEqual(posts[1], { sessionId: 'sid-goal', action: 'goal-resume' })
+    assert.match(bandOf().props.className, /\bis-active\b/)
+    assert.ok(find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'pause'), '恢复后暂停按钮回来')
+    // ⋯ 菜单：编辑 / 调整轮次 / 清除，Esc 关闭且不发请求
+    find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-gear pd-gb-more').props.onClick({})
+    await flush()
+    const menu = find(rt.tree, (n) => n.props && n.props.className === 'pd-gb-menu')
+    assert.ok(menu, '点 ⋯ 展开更多目标操作菜单')
+    assert.equal(menu.props.role, 'menu')
+    assert.equal(find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-gear pd-gb-more').props['aria-expanded'], 'true')
+    const editItem = find(menu, (n) => n.props && n.props['data-goal-action'] === 'edit')
+    assert.ok(editItem)
+    assert.match(editItem.props.className, /\bis-focus\b/)
+    assert.match(textOf(editItem), /编辑目标…/)
+    assert.match(textOf(find(menu, (n) => n.props && n.props['data-goal-action'] === 'edit-rounds')), /调整最大轮次…/)
+    const clearItem = find(menu, (n) => n.props && n.props['data-goal-action'] === 'clear')
+    assert.ok(clearItem)
+    assert.match(clearItem.props.className, /\bis-danger\b/)
+    assert.match(textOf(clearItem), /清除目标…/)
+    assert.ok(find(menu, (n) => n.props && n.props.className === 'pd-gb-sep'), '清除项与编辑项之间有分隔线')
+    menu.props.onKeyDown({ key: 'Escape', preventDefault() {} })
+    await flush()
+    assert.equal(find(rt.tree, (n) => n.props && n.props.className === 'pd-gb-menu'), null, 'Esc 关闭菜单')
+    assert.equal(find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-gear pd-gb-more').props['aria-expanded'], 'false')
+    assert.equal(posts.length, 2, '开关菜单不发请求')
+    // 清除需要二次确认：第一次点清除只进入确认态、不发请求；第二次才发 goal-clear
+    find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-gear pd-gb-more').props.onClick({})
+    await flush()
+    await find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'clear').props.onClick({})
+    await flush()
+    assert.equal(posts.length, 2, '第一次点击清除不能直接发请求')
+    const confirmBtn = find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'clear-confirm')
+    assert.ok(confirmBtn, '第一次点击后应变成确认清除按钮')
+    assert.match(confirmBtn.props.className, /\bis-danger\b/)
+    assert.match(confirmBtn.props.className, /\bis-armed\b/)
+    assert.match(textOf(confirmBtn), /确认清除目标/)
+    assert.match(textOf(confirmBtn), /3\.5s/)
+    assert.doesNotMatch(find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'edit').props.className, /\bis-focus\b/, '确认清除时焦点项不再高亮编辑')
+    await confirmBtn.props.onClick({})
+    await flush()
+    assert.deepEqual(posts[2], { sessionId: 'sid-goal', action: 'goal-clear' })
+    assert.equal(goal, null)
+    assert.equal(bandOf(), null, '目标清除后目标带消失')
+    assert.equal(attrs['data-dsh-progress-owns-goal'], undefined, '没有目标时不能隐藏原生条')
+    assert.ok(find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-top'), '进度条本身仍在（本轮活动仍存在）')
+  } finally {
+    rt.unmount()
+  }
+  assert.equal(attrs['data-dsh-progress-owns-goal'], undefined, '卸载后接管标记必须清理')
+
+  // 关掉接管偏好：实时活动仍在，进度条照常显示，但目标带让位、不打接管标记
+  goal = makeGoal()
+  const attrs2 = {}
+  const docEl2 = { setAttribute(k, v) { attrs2[k] = v }, removeAttribute(k) { delete attrs2[k] } }
+  const storage2 = memoryStorage()
+  storage2.data['dsh-session-progress:prefs:v1'] = JSON.stringify({ takeoverGoal: false })
+  const off = loadPlugin(fetchImpl, undefined, storage2, docEl2)
+  const rtOff = mount(off.kit, off.registrations['conversation.input.dock:session-progress-dock'].comp, { sessionId: 'sid-goal' })
+  await flush()
+  try {
+    assert.ok(rtOff.tree, '实时活动仍在，进度条照常显示')
+    assert.equal(find(rtOff.tree, (n) => n.props && typeof n.props.className === 'string' && /^pd-gb(\s|$)/.test(n.props.className)), null, '关闭接管后不渲染目标带')
+    assert.equal(attrs2['data-dsh-progress-owns-goal'], undefined, '关闭接管后原生目标条保持可见')
+  } finally {
+    rtOff.unmount()
+  }
+})
+
+test('目标带阻塞态与编辑：校验输入、只提交改动字段、Ctrl+Enter 保存与 Esc 取消，失败时显示服务端消息', async () => {
+  const attrs = {}
+  const docEl = { setAttribute(k, v) { attrs[k] = v }, removeAttribute(k) { delete attrs[k] } }
+  const liveActive = { state: 'running', stateLabel: '进行中', percent: 40, turnNo: 5 }
+  const SID = 'sid-goal-b'
+  let goal = {
+    id: 'g-goal-b', revision: 1, objective: '原目标：只读采集终端', phase: 'blocked', activation: 'armed',
+    maxGoalRounds: 64, roundsStarted: 40, exhausted: false,
+    blockedReason: { code: 'need-approval', message: '等待用户批准' },
+    canPause: false, canResume: false, canEdit: true, canClear: true
+  }
+  const posts = []
+  let failNext = false
+  const fetchImpl = (url, o = {}) => {
+    const method = o.method || 'GET'
+    if (method === 'GET' && url.includes('/plugins/dsh-session-progress/live')) {
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, sessionId: SID, title: '', live: liveActive, goal, control: null }) })
+    }
+    if (method === 'POST' && url.includes('/plugins/dsh-session-progress/control')) {
+      const body = JSON.parse(o.body || '{}')
+      posts.push(body)
+      if (failNext) {
+        failNext = false
+        return Promise.resolve({ ok: false, status: 409, json: () => Promise.resolve({ ok: false, code: 'GOAL_INVALID_TRANSITION', message: '目标已经暂停，不能再次暂停' }) })
+      }
+      if (body.action === 'goal-edit') {
+        const maxNext = body.maxGoalRounds !== undefined ? body.maxGoalRounds : goal.maxGoalRounds
+        const exhaustedNext = goal.roundsStarted >= maxNext
+        goal = {
+          ...goal,
+          objective: body.objective !== undefined ? body.objective : goal.objective,
+          maxGoalRounds: maxNext,
+          // 真实 DSH：goals.edit 只改 objective / maxGoalRounds，phase 与 activation 原样保留
+          exhausted: exhaustedNext, canResume: !exhaustedNext
+        }
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, action: 'goal-edit', goal }) })
+      }
+      if (body.action === 'goal-resume') {
+        goal = { ...goal, phase: 'active', activation: 'armed', canPause: true, canResume: false, blockedReason: null }
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, action: 'goal-resume', goal }) })
+      }
+      return Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({ ok: false, code: 'bad-request', message: 'unexpected action' }) })
+    }
+    return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({ ok: false }) })
+  }
+  const { registrations, kit } = loadPlugin(fetchImpl, undefined, memoryStorage(), docEl)
+  const rt = mount(kit, registrations['conversation.input.dock:session-progress-dock'].comp, { sessionId: SID })
+  await flush()
+  const bandOf = () => find(rt.tree, (n) => n.props && typeof n.props.className === 'string' && /^pd-gb(\s|$)/.test(n.props.className))
+  try {
+    // 受阻：显示原因、轮次与填充比例；不可恢复时不提供任何主操作
+    let band = bandOf()
+    assert.ok(band, '目标带应渲染')
+    assert.match(band.props.className, /\bis-err\b/)
+    assert.equal(band.props['data-goal-phase'], 'blocked')
+    let txt = textOf(rt.tree)
+    assert.match(txt, /受阻 · 等待用户批准/)
+    assert.match(txt, /40\/64 轮/)
+    const railFill = find(band, (n) => n.props && n.props.style && n.props.style.width)
+    assert.ok(railFill, '已开始轮次大于 0 时应画填充')
+    assert.equal(railFill.props.style.width, '62.5%')
+    for (const a of ['pause', 'resume', 'raise']) {
+      assert.equal(find(rt.tree, (n) => n.props && n.props['data-goal-action'] === a), null, '受阻且不可恢复时不显示 ' + a + ' 按钮')
+    }
+    // ⋯ → 编辑目标…
+    find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-gear pd-gb-more').props.onClick({})
+    await flush()
+    find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'edit').props.onClick({})
+    await flush()
+    assert.equal(find(rt.tree, (n) => n.props && n.props.className === 'pd-gb-menu'), null, '进入编辑态时菜单收起')
+    band = bandOf()
+    assert.match(band.props.className, /\bis-editing\b/)
+    assert.equal(band.props['data-goal-action'], 'edit')
+    const ta = find(rt.tree, (n) => n.props && n.props.className === 'pd-gb-ta')
+    assert.ok(ta, '编辑态应有目标内容输入框')
+    assert.equal(ta.props.value, '原目标：只读采集终端')
+    assert.equal(ta.props.rows, 2)
+    assert.equal(ta.props['aria-label'], '目标内容')
+    const num = find(rt.tree, (n) => n.props && n.props.className === 'pd-gb-num')
+    assert.ok(num, '编辑态应有最大轮次输入框')
+    assert.equal(num.props.value, '64')
+    assert.equal(num.props.type, 'number')
+    assert.equal(num.props.min, 1)
+    assert.equal(num.props.max, 100000)
+    assert.match(textOf(rt.tree), /Ctrl\+Enter 保存 · Esc 取消/)
+    // 非法轮次：就地报错，不发请求，保留编辑态
+    num.props.onChange({ target: { value: '0' } })
+    await flush()
+    find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'edit-save').props.onClick({})
+    await flush()
+    assert.equal(posts.length, 0, '输入非法时不能发出 goal-edit')
+    const err = find(rt.tree, (n) => n.props && n.props.className === 'pd-gb-err')
+    assert.ok(err && err.props.role === 'alert', '校验失败应在带内就地显示错误')
+    assert.match(textOf(err), /最大轮次必须是正整数/)
+    assert.match(bandOf().props.className, /\bis-editing\b/, '校验失败后保留编辑态与输入')
+    // 只调高最大轮次：patch 中不带未改动的 objective
+    find(rt.tree, (n) => n.props && n.props.className === 'pd-gb-num').props.onChange({ target: { value: '80' } })
+    await flush()
+    await find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'edit-save').props.onClick({})
+    await flush()
+    assert.deepEqual(posts[0], { sessionId: SID, action: 'goal-edit', maxGoalRounds: 80 })
+    band = bandOf()
+    assert.doesNotMatch(band.props.className, /\bis-editing\b/, '保存成功后退出编辑态')
+    assert.match(band.props.className, /\bis-err\b/, '编辑只改目标字段：真实宿主不会擅自把受阻目标改回活动态')
+    assert.equal(band.props['data-goal-phase'], 'blocked')
+    assert.equal(band.props['data-goal-activation'], 'armed')
+    txt = textOf(rt.tree)
+    assert.match(txt, /40\/80 轮/)
+    assert.match(txt, /受阻 · 等待用户批准/)
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'pause'), null, '仍受阻时不能直接暂停')
+    const resumeAfterEdit = find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'resume')
+    assert.ok(resumeAfterEdit, '轮次不再耗尽后恢复按钮可用')
+    assert.match(resumeAfterEdit.props.className, /\bis-cont\b/)
+    // 单独的 goal-resume 才把目标解回活动态
+    await resumeAfterEdit.props.onClick({})
+    await flush()
+    assert.deepEqual(posts[1], { sessionId: SID, action: 'goal-resume' })
+    band = bandOf()
+    assert.match(band.props.className, /\bis-active\b/)
+    assert.equal(band.props['data-goal-activation'], 'armed')
+    assert.ok(find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'pause'), '恢复为活动态后暂停按钮出现')
+    // 调整最大轮次… → Esc 取消编辑，不发请求
+    find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-gear pd-gb-more').props.onClick({})
+    await flush()
+    find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'edit-rounds').props.onClick({})
+    await flush()
+    assert.match(bandOf().props.className, /\bis-editing\b/)
+    find(rt.tree, (n) => n.props && n.props.className === 'pd-gb-ta').props.onKeyDown({ key: 'Escape', preventDefault() {} })
+    await flush()
+    assert.doesNotMatch(bandOf().props.className, /\bis-editing\b/)
+    assert.equal(posts.length, 2, 'Esc 取消不发请求')
+    // 同时改目标内容与轮次：两个字段都提交，目标内容去首尾空白；Ctrl+Enter 保存
+    find(rt.tree, (n) => n.props && n.props.className === 'pd-dock-gear pd-gb-more').props.onClick({})
+    await flush()
+    find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'edit').props.onClick({})
+    await flush()
+    find(rt.tree, (n) => n.props && n.props.className === 'pd-gb-ta').props.onChange({ target: { value: '  新目标：完整回归  ' } })
+    find(rt.tree, (n) => n.props && n.props.className === 'pd-gb-num').props.onChange({ target: { value: '90' } })
+    await flush()
+    find(rt.tree, (n) => n.props && n.props.className === 'pd-gb-ta').props.onKeyDown({ key: 'Enter', ctrlKey: true, preventDefault() {} })
+    await flush()
+    assert.deepEqual(posts[2], { sessionId: SID, action: 'goal-edit', objective: '新目标：完整回归', maxGoalRounds: 90 })
+    txt = textOf(rt.tree)
+    assert.match(txt, /新目标：完整回归/)
+    assert.match(txt, /40\/90 轮/)
+    // 服务端拒绝时显示真实 message 而不是吞掉；目标状态不被改动
+    failNext = true
+    await find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'pause').props.onClick({})
+    await flush()
+    assert.deepEqual(posts[3], { sessionId: SID, action: 'goal-pause' })
+    const err2 = find(rt.tree, (n) => n.props && n.props.className === 'pd-gb-err')
+    assert.ok(err2 && err2.props.role === 'alert', '动作失败时应显示错误')
+    assert.match(textOf(err2), /目标已经暂停，不能再次暂停/)
+    assert.match(bandOf().props.className, /\bis-active\b/, '失败后目标状态不被改动')
+  } finally {
+    rt.unmount()
+  }
+})
+
+test('轮次预算用尽时给出调高轮次的入口；本轮尚无活动时仍渲染目标带；关闭接管且无实况时不渲染', async () => {
+  const attrs = {}
+  const docEl = { setAttribute(k, v) { attrs[k] = v }, removeAttribute(k) { delete attrs[k] } }
+  const liveActive = { state: 'running', stateLabel: '进行中', percent: 55, turnNo: 3 }
+  const SID = 'sid-goal-c'
+  let goal = {
+    id: 'g-goal-c', revision: 2, objective: '完成完整回归', phase: 'paused', activation: 'disarmed',
+    maxGoalRounds: 2, roundsStarted: 2, exhausted: true, blockedReason: null,
+    canPause: false, canResume: false, canEdit: true, canClear: true
+  }
+  const posts = []
+  const fetchImpl = (url, o = {}) => {
+    const method = o.method || 'GET'
+    if (method === 'GET' && url.includes('/plugins/dsh-session-progress/live')) {
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, sessionId: SID, title: '', live: liveActive, goal, control: null }) })
+    }
+    if (method === 'POST' && url.includes('/plugins/dsh-session-progress/control')) {
+      const body = JSON.parse(o.body || '{}')
+      posts.push(body)
+      if (body.action === 'goal-edit') {
+        const maxNext = body.maxGoalRounds !== undefined ? body.maxGoalRounds : goal.maxGoalRounds
+        const exhaustedNext = goal.roundsStarted >= maxNext
+        goal = {
+          ...goal,
+          objective: body.objective !== undefined ? body.objective : goal.objective,
+          maxGoalRounds: maxNext,
+          // 真实 DSH：goals.edit 不改 phase / activation；这里仍保持 paused + disarmed
+          exhausted: exhaustedNext, canResume: !exhaustedNext
+        }
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, action: 'goal-edit', goal }) })
+      }
+      if (body.action === 'goal-resume') {
+        goal = { ...goal, phase: 'active', activation: 'armed', canPause: true, canResume: false }
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, action: 'goal-resume', goal }) })
+      }
+      return Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({ ok: false, code: 'bad-request', message: 'unexpected action' }) })
+    }
+    return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({ ok: false }) })
+  }
+  const { registrations, kit } = loadPlugin(fetchImpl, undefined, memoryStorage(), docEl)
+  const rt = mount(kit, registrations['conversation.input.dock:session-progress-dock'].comp, { sessionId: SID })
+  await flush()
+  const bandOf = () => find(rt.tree, (n) => n.props && typeof n.props.className === 'string' && /^pd-gb(\s|$)/.test(n.props.className))
+  try {
+    // 轮次预算用尽：玫红、满轨、主按钮只有一个「调高轮次」
+    let band = bandOf()
+    assert.ok(band, '目标带应渲染')
+    assert.match(band.props.className, /\bis-err\b/)
+    assert.match(textOf(band), /预算用尽/)
+    assert.match(textOf(band), /2\/2 轮/)
+    const railFill = find(band, (n) => n.props && n.props.style && n.props.style.width)
+    assert.ok(railFill)
+    assert.equal(railFill.props.style.width, '100%')
+    const raiseBtn = find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'raise')
+    assert.ok(raiseBtn, '预算用尽时应给出「调高轮次」按钮')
+    assert.match(raiseBtn.props.className, /\bis-cont\b/)
+    assert.match(textOf(raiseBtn), /调高轮次/)
+    assert.equal(raiseBtn.props.title, '调高最大轮次并恢复目标')
+    assert.equal(find(rt.tree, (n) => n.props && (n.props['data-goal-action'] === 'pause' || n.props['data-goal-action'] === 'resume')), null, '预算用尽时不提供暂停/恢复')
+    // 调高轮次 → 不经过菜单、直接进入编辑态，最大轮次已带出来
+    raiseBtn.props.onClick({})
+    await flush()
+    band = bandOf()
+    assert.match(band.props.className, /\bis-editing\b/)
+    const num = find(rt.tree, (n) => n.props && n.props.className === 'pd-gb-num')
+    assert.equal(num.props.value, '2')
+    // 目标内容为空时保存按钮禁用；恢复内容后可保存
+    find(rt.tree, (n) => n.props && n.props.className === 'pd-gb-ta').props.onChange({ target: { value: '   ' } })
+    await flush()
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'edit-save').props.disabled, true, '目标内容为空时不能保存')
+    find(rt.tree, (n) => n.props && n.props.className === 'pd-gb-ta').props.onChange({ target: { value: '完成完整回归' } })
+    await flush()
+    find(rt.tree, (n) => n.props && n.props.className === 'pd-gb-num').props.onChange({ target: { value: '6' } })
+    await flush()
+    await find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'edit-save').props.onClick({})
+    await flush()
+    assert.deepEqual(posts[0], { sessionId: SID, action: 'goal-edit', maxGoalRounds: 6 })
+    assert.deepEqual(posts[1], { sessionId: SID, action: 'goal-resume' }, '「调高轮次」保存后自动链一次 goal-resume（宿主 goals.edit 不会自动恢复目标）')
+    band = bandOf()
+    assert.match(band.props.className, /\bis-active\b/)
+    assert.equal(band.props['data-goal-phase'], 'active')
+    assert.equal(band.props['data-goal-activation'], 'armed')
+    assert.match(textOf(rt.tree), /2\/6 轮/)
+    assert.doesNotMatch(textOf(rt.tree), /预算用尽/)
+    assert.ok(find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'pause'), '调高并恢复后暂停按钮出现')
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-goal-action'] === 'resume'), null)
+  } finally {
+    rt.unmount()
+  }
+
+  // 本轮尚无活动：live:null 但目标仍在，仍渲染目标带 + 安静说明行（忽略 collapsed 偏好），原生条不闪现
+  const goalQ = {
+    id: 'g-goal-q', revision: 1, objective: '空闲时目标也看得见', phase: 'active', activation: 'armed',
+    maxGoalRounds: 256, roundsStarted: 0, exhausted: false, blockedReason: null,
+    canPause: true, canResume: false, canEdit: true, canClear: true
+  }
+  const attrsQ = {}
+  const docElQ = { setAttribute(k, v) { attrsQ[k] = v }, removeAttribute(k) { delete attrsQ[k] } }
+  const storageQ = memoryStorage()
+  storageQ.data['dsh-session-progress:prefs:v1'] = JSON.stringify({ collapsed: true })
+  const fetchQ = (url, o = {}) => {
+    const method = o.method || 'GET'
+    if (method === 'GET' && url.includes('/plugins/dsh-session-progress/live')) {
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, sessionId: 'sid-goal-q', title: '', live: null, goal: goalQ, control: null }) })
+    }
+    return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({ ok: false }) })
+  }
+  const q = loadPlugin(fetchQ, undefined, storageQ, docElQ)
+  const rtQ = mount(q.kit, q.registrations['conversation.input.dock:session-progress-dock'].comp, { sessionId: 'sid-goal-q' })
+  await flush()
+  try {
+    assert.ok(rtQ.tree, '目标仍在时，即使本轮没有活动也要显示卡片')
+    assert.match(rtQ.tree.props.className, /\bpd-dock\b/)
+    assert.equal(rtQ.tree.props['data-collapsed'], 'false', 'quiet 卡片没有可收起的顶栏，始终展开')
+    assert.equal(rtQ.tree.props['data-state'], '')
+    const bandQ = find(rtQ.tree, (n) => n.props && typeof n.props.className === 'string' && /^pd-gb(\s|$)/.test(n.props.className))
+    assert.ok(bandQ, '本轮尚无活动时仍渲染目标带')
+    assert.match(bandQ.props.className, /\bis-muted\b/)
+    assert.equal(bandQ.props['data-goal-phase'], 'active')
+    assert.match(textOf(bandQ), /本轮尚无活动/)
+    assert.match(textOf(rtQ.tree), /0\/256 轮/)
+    assert.match(textOf(rtQ.tree), /本轮尚无活动 —— 目标仍在进行，下一轮开始后这里会接上实况。/)
+    assert.equal(find(rtQ.tree, (n) => n.props && n.props.className === 'pd-dock-top'), null, '没有实时活动时不画空顶栏')
+    assert.equal(find(rtQ.tree, (n) => n.props && n.props.role === 'progressbar'), null, '没有实时活动时不画空进度轨')
+    assert.equal(find(rtQ.tree, (n) => n.props && (n.props['data-goal-action'] === 'pause' || n.props['data-goal-action'] === 'resume' || n.props['data-goal-action'] === 'raise')), null, '空闲时不显示主操作')
+    assert.equal(attrsQ['data-dsh-progress-owns-goal'], '1', '本轮尚无活动也由目标带接管，避免原生条闪现')
+    find(rtQ.tree, (n) => n.props && n.props.className === 'pd-dock-gear pd-gb-more').props.onClick({})
+    await flush()
+    assert.ok(find(rtQ.tree, (n) => n.props && n.props['data-goal-action'] === 'edit'), '空闲时仍可编辑目标')
+  } finally {
+    rtQ.unmount()
+  }
+
+  // 关闭接管且没有实时活动：什么都不渲染，原生目标条接管
+  const attrsOff = {}
+  const docElOff = { setAttribute(k, v) { attrsOff[k] = v }, removeAttribute(k) { delete attrsOff[k] } }
+  const storageOff = memoryStorage()
+  storageOff.data['dsh-session-progress:prefs:v1'] = JSON.stringify({ takeoverGoal: false })
+  const off = loadPlugin(fetchQ, undefined, storageOff, docElOff)
+  const rtOff = mount(off.kit, off.registrations['conversation.input.dock:session-progress-dock'].comp, { sessionId: 'sid-goal-q' })
+  await flush()
+  try {
+    assert.equal(rtOff.tree, null, '不接管且无实况时插件不渲染任何东西')
+    assert.equal(attrsOff['data-dsh-progress-owns-goal'], undefined)
+  } finally {
+    rtOff.unmount()
+  }
+})
+
+test('健康雷达无异常信号时顶栏不占「状态良好」徽标；有信号才显示徽标与提醒', async () => {
+  const base = {
+    state: 'running', stateLabel: '进行中', percent: 40, phase: 'coding', phaseLabel: '编码实现中', turnNo: 1,
+    health: { score: 100, level: 'good', signals: [] }
+  }
+  const good = makeServer({ live: base })
+  const first = loadPlugin(good.fetchImpl)
+  const rt = mount(first.kit, first.registrations['conversation.input.dock'].comp, { sessionId: 'sid-health-good' })
+  await flush()
+  try {
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-health']), null, '无信号时不渲染健康徽标')
+    assert.equal(find(rt.tree, (n) => n.props && String(n.props.className || '').includes('pd-dock-health')), null)
+    assert.doesNotMatch(textOf(rt.tree), /状态良好/, '没问题就不报「状态良好」，不占顶栏位置')
+    assert.equal(find(rt.tree, (n) => n.props && n.props['data-signal']), null)
+  } finally {
+    rt.unmount()
+  }
+  const bad = makeServer({
+    live: Object.assign({}, base, {
+      health: { score: 60, level: 'notice', signals: [{ key: 'stall', tone: 'warn', label: '可能停滞', detail: '步骤数 20 轮未增长' }] }
+    })
+  })
+  const second = loadPlugin(bad.fetchImpl)
+  const rt2 = mount(second.kit, second.registrations['conversation.input.dock'].comp, { sessionId: 'sid-health-bad' })
+  await flush()
+  try {
+    const chip = find(rt2.tree, (n) => n.props && n.props['data-health'])
+    assert.ok(chip, '有信号时应渲染健康徽标')
+    assert.equal(chip.props['data-health'], 'notice')
+    assert.match(textOf(chip), /可能停滞/)
+    assert.match(chip.props.title, /步骤数 20 轮未增长/)
+    const sig = find(rt2.tree, (n) => n.props && n.props['data-signal'] === 'stall')
+    assert.ok(sig, '正文提醒条同步显示该信号')
+  } finally {
+    rt2.unmount()
+  }
 })

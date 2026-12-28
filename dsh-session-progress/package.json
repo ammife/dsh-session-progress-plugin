@@ -1,10 +1,10 @@
 {
   "name": "dsh-session-progress-plugin",
-  "version": "0.6.5",
+  "version": "0.7.2",
   "private": false,
   "license": "SEE LICENSE IN LICENSE",
   "author": "ammife",
-  "description": "DSH 会话进度插件（非官方社区插件）：只读真实会话事件，在对话页展示本轮进度、阶段、预计完成时刻、遥测、健康信号与子智能体进度，支持暂停/终止/继续和错误诊断；内置 11 套低亮主题与全局字号/字重设置，适配 DSH 0.3.0-rc.5 与 0.4.0-rc.1。",
+  "description": "DSH 会话进度插件（非官方社区插件）：只读真实会话事件，在对话页的进度胶囊内展示本轮进度、阶段、预计完成时刻、遥测、健康信号与子智能体进度，并以「目标带」接管原生目标条（目标文字、状态、轮次预算、暂停/恢复、编辑/清除）；支持暂停/终止/继续和错误诊断，内置 11 套主题（4 套静态 + 7 套动效皮肤）与全局字号/字重及 8 个显示开关，适配 DSH 0.3.0-rc.5 与 0.4.0-rc.1。",
   "homepage": "https://github.com/ammife/dsh-session-progress-plugin#readme",
   "bugs": {
     "url": "https://github.com/ammife/dsh-session-progress-plugin/issues"
@@ -49,6 +49,8 @@
     "icon.svg",
     "cordis.patch.yml",
     "README.md",
+    "screenshots.json",
+    "docs/screenshots",
     "LICENSE"
   ],
   "scripts": {

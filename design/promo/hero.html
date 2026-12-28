@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1600, initial-scale=1">
+  <title>DSH 会话进度 · 宣传主图</title>
+  <link rel="stylesheet" href="promo.css">
+</head>
+<body>
+  <div class="stage">
+    <div class="noise"></div>
+
+    <header class="nav">
+      <div class="brand">
+        <img src="../../dsh-session-progress/icon.svg" alt="">
+        <span class="brand-name">DSH 会话进度</span>
+        <span class="brand-divider"></span>
+        <span class="brand-tag">非官方社区插件</span>
+      </div>
+      <div class="nav-right"><b>SESSION PROGRESS</b> · v0.6.5</div>
+    </header>
+
+    <section class="hero-copy">
+      <div class="kicker">SESSION PROGRESS, IN SIGHT</div>
+      <h1>每一轮进展<span class="grad">都清晰可见。</span></h1>
+      <p class="lede">在对话页看见进度、阶段与预计完成时间，也能随时<b>暂停、继续或终止</b>本轮——不用猜，也不打断思路。</p>
+      <div class="chips">
+        <span class="chip"><i style="--c:#67e8f9"></i>只读真实会话事件</span>
+        <span class="chip"><i style="--c:#c4b5fd"></i><b>11</b>&nbsp;套主题</span>
+        <span class="chip"><i style="--c:#5eead4"></i>全局字号 / 字重</span>
+        <span class="chip"><i style="--c:#f1b5c3"></i>暂停 · 终止 · 继续</span>
+      </div>
+    </section>
+
+    <section class="install">
+      <div class="install-label">INSTALL IN YOUR DSH PROFILE</div>
+      <div class="cmd">
+        <span class="prompt">$</span>
+        <code>npm install dsh-session-progress-plugin</code>
+        <span class="copy" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        </span>
+      </div>
+      <div class="install-meta">
+        <span>Node.js ≥ 22.15</span>
+        <span>无需运行时依赖</span>
+        <span>DSH 0.3.0-rc.5 / 0.4.0-rc.1</span>
+      </div>
+    </section>
+
+    <div class="window-wrap">
+      <div class="window-aura"></div>
+      <div class="orbit orbit-1"></div>
+      <div class="orbit orbit-2"></div>
+      <div class="window">
+        <div class="window-bar">
+          <div class="window-dots"><i></i><i></i><i></i></div>
+          <div class="window-title">DeepSeek Harness · 对话</div>
+          <div class="window-badge">UI PREVIEW</div>
+        </div>
+
+        <div class="chat">
+          <div class="msg user"><span>把进度、主题和字体设置再打磨一下。</span></div>
+          <div class="msg ai">
+            <span class="ai-mark"></span>
+            <span class="ai-text">正在读取会话事件，推进这一轮…<span class="typing"></span></span>
+          </div>
+        </div>
+
+        <div class="trace" aria-hidden="true">
+          <div class="trace-head"><span>本轮计划</span><span>02 / 05</span></div>
+          <div class="trace-row is-done"><span class="trace-mark">✓</span><span>读取会话事件与真实阶段</span><span class="trace-meta">done</span></div>
+          <div class="trace-row is-done"><span class="trace-mark">✓</span><span>校准进度数字的字号与字重</span><span class="trace-meta">done</span></div>
+          <div class="trace-row is-live"><span class="trace-mark">3</span><span>完善全局字体面板与持久化</span><span class="trace-meta">now</span></div>
+          <div class="trace-row"><span class="trace-mark">4</span><span>核对 11 套主题与显示比例</span><span class="trace-meta">next</span></div>
+          <div class="trace-row"><span class="trace-mark">5</span><span>运行回归测试并完成交付</span><span class="trace-meta">next</span></div>
+        </div>
+
+        <div class="window-divider"></div>
+
+        <div class="dock">
+          <div class="dock-top">
+            <span class="dock-glyph" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="#f4fbff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16.5l4.2-5 3.5 2.6L19 6.5"/><path d="M15.6 6.5H19v3.4"/></svg>
+            </span>
+            <span class="dock-title">运行中 · 面板重构</span>
+            <span class="dock-basis">实况进展</span>
+            <span class="dock-meta">
+              <span class="dock-state"><i></i>状态良好</span>
+              <span class="dock-agents">2 个子智能体 · 1 运行中</span>
+              <span class="dock-eta">预计 1:12</span>
+            </span>
+            <span class="dock-ctl pause">暂停</span>
+            <span class="dock-ctl term">终止</span>
+            <span class="dock-pct">68<span>%</span></span>
+          </div>
+
+          <div class="dock-track"><div class="dock-fill"></div></div>
+
+          <div class="stages">
+            <span class="step done"><i>✓</i>复现</span>
+            <span class="step done"><i>✓</i>设计</span>
+            <span class="step current"><i>3</i>实现</span>
+            <span class="step"><i>4</i>验证</span>
+            <span class="step"><i>5</i>交付</span>
+          </div>
+
+          <div class="telemetry">
+            <span>Tokens <b>128.4k</b></span>
+            <span>缓存 <b>46.2k</b></span>
+            <span>工具 <b>14</b></span>
+            <span class="t-hide">文件 <b>08</b></span>
+            <span class="t-health">健康 <b>92</b></span>
+          </div>
+        </div>
+
+        <div class="window-note">界面效果示意 · 实际布局随 DSH 视口与字体设置自适应</div>
+      </div>
+    </div>
+
+    <footer class="footer">
+      <span><span class="footer-dot"></span><b>dsh-session-progress-plugin</b> · 在对话页看见每一轮进展</span>
+      <span>DSH SESSION PROGRESS · <b>v0.6.5</b></span>
+    </footer>
+  </div>
+
+  <script>
+    if (new URLSearchParams(location.search).has('social')) {
+      document.body.classList.add('social');
+      document.querySelector('.stage').classList.add('social');
+    }
+  </script>
+</body>
+</html>
